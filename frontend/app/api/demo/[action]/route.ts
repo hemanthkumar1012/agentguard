@@ -3,8 +3,8 @@ import { NextResponse } from "next/server";
 export const dynamic = "force-dynamic";
 
 // The demo endpoints are public and work on synthetic data only, so no key is sent.
-const backend = () =>
-  process.env.AGENTGUARD_DEMO_URL ?? process.env.AGENTGUARD_BACKEND_URL ?? "https://agentguard-api-six.vercel.app";
+// AGENTGUARD_BACKEND_URL is not used here: an operator's API normally has the demo switched off.
+const backend = () => process.env.AGENTGUARD_DEMO_URL || "https://agentguard-api-six.vercel.app";
 const noStore = { "cache-control": "no-store" };
 
 async function forward(path: string, init?: RequestInit) {
