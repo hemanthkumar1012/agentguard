@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
@@ -57,67 +57,73 @@ class ApprovalStore:
         )
         if self.store is not None:
             self.store.insert_approval(approval)
-        self._items[approval.approval_id] = approval
+        else:
+            self._items[approval.approval_id] = approval
         return approval
 
     def get(self, approval_id: str) -> Approval | None:
-        approval = self._items.get(approval_id)
-        if approval is None and self.store is not None:
-            approval = self.store.get_approval(approval_id)
-            if approval is not None:
-                self._items[approval_id] = approval
+        # With a database the row is read every time: another worker may have decided or used it.
+        approval = self._items.get(approval_id) if self.store is None else self.store.get_approval(approval_id)
         if approval and approval.status == "pending" and approval.expires_at <= datetime.now(timezone.utc):
-            approval.status = "expired"
-            if self.store is not None:
-                self.store.update_approval(approval)
+            approval = self._expire(approval)
         return approval
 
-    def decide(self, approval_id: str, approved: bool, decided_by: str, note: str | None = None) -> Approval:
+    def _move(self, approval: Approval, **changes) -> Approval | None:
+        """Changes the approval only if its status is still the one we read; None if someone was faster.
+
+        With a database this is one conditional update, so the database picks the winner. The lock is
+        enough without one, because then there is a single process.
+        """
+        changed = replace(approval, **changes)
+        if self.store is not None:
+            return changed if self.store.transition_approval(changed, from_status=approval.status) else None
         with self._lock:
-            approval = self.get(approval_id)
-            if approval is None:
-                raise KeyError("Approval not found")
-            if approval.status != "pending":
-                raise ValueError(f"Approval is already {approval.status}")
-            approval.status = "approved" if approved else "denied"
-            approval.decided_by = decided_by
-            approval.decision_note = note
-            approval.decided_at = datetime.now(timezone.utc)
-            if self.store is not None:
-                self.store.update_approval(approval)
-            return approval
+            current = self._items[approval.approval_id]
+            if current.status != approval.status:
+                return None
+            self._items[approval.approval_id] = changed
+            return changed
+
+    def _expire(self, approval: Approval) -> Approval | None:
+        return self._move(approval, status="expired") or self.get(approval.approval_id)
+
+    def decide(self, approval_id: str, approved: bool, decided_by: str, note: str | None = None) -> Approval:
+        approval = self.get(approval_id)
+        if approval is None:
+            raise KeyError("Approval not found")
+        if approval.status == "pending":
+            decided = self._move(approval, status="approved" if approved else "denied", decided_by=decided_by,
+                                 decision_note=note, decided_at=datetime.now(timezone.utc))
+            if decided is not None:
+                return decided
+            approval = self.get(approval_id) or approval
+        raise ValueError(f"Approval is already {approval.status}")
 
     def validate_approved(self, approval_id: str, request) -> Approval:
         approval = self.get(approval_id)
         if approval is None:
             raise ValueError("Approval not found")
+        if approval.status == "approved" and approval.expires_at <= datetime.now(timezone.utc):
+            self._expire(approval)
+            raise ValueError("Approval has expired")
         if approval.status != "approved":
             raise ValueError(f"Approval is {approval.status}")
         if approval.consumed_at is not None:
             raise ValueError("Approval has already been consumed")
-        if approval.expires_at <= datetime.now(timezone.utc):
-            approval.status = "expired"
-            if self.store is not None:
-                self.store.update_approval(approval)
-            raise ValueError("Approval has expired")
         if approval.request_fingerprint != self.fingerprint(request):
             raise ValueError("Approval does not match this request")
         return approval
 
     def consume(self, approval_id: str, request) -> Approval:
-        with self._lock:
-            approval = self.validate_approved(approval_id, request)
-            approval.status = "consumed"
-            approval.consumed_at = datetime.now(timezone.utc)
-            if self.store is not None:
-                self.store.update_approval(approval)
-            return approval
+        approval = self.validate_approved(approval_id, request)
+        consumed = self._move(approval, status="consumed", consumed_at=datetime.now(timezone.utc))
+        if consumed is None:
+            raise ValueError("Approval has already been consumed")
+        return consumed
 
     def list(self) -> list[Approval]:
-        if self.store is not None:
-            persisted = self.store.list_approvals()
-            for item in persisted:
-                self._items[item.approval_id] = item
-        for approval in self._items.values():
-            self.get(approval.approval_id)
-        return list(reversed(list(self._items.values())))
+        """Newest first."""
+        items = list(reversed(self._items.values())) if self.store is None else self.store.list_approvals()
+        now = datetime.now(timezone.utc)
+        checked = [self._expire(i) if i.status == "pending" and i.expires_at <= now else i for i in items]
+        return [item for item in checked if item is not None]
