@@ -25,6 +25,7 @@ supabase/migrations/0001_agentguard_core.sql
 supabase/migrations/0002_audit_integrity.sql
 supabase/migrations/0003_approval_execution_gate.sql
 supabase/migrations/0004_audit_chain_sequence.sql
+supabase/migrations/0005_vault_secrets.sql   # only for AGENTGUARD_SECRETS_PROVIDER=env
 ```
 
 Use the Supabase SQL editor or the Supabase CLI from your deployment environment. Do not run schema migrations from application startup; schema changes should be an explicit deployment step.
@@ -138,7 +139,7 @@ After deployment:
 
 Deploy the API as a single instance unless both Supabase and `AGENTGUARD_FLOW_SHARED_STATE=full` are configured. With both, the audit chain, data-flow rules, approvals, credentials, agent status and delegations are shared by all workers. Still held by each worker:
 
-- vault values, including their revocation: keep one instance if you use the vault;
+- vault secrets, unless `AGENTGUARD_SECRETS_PROVIDER=env` is set;
 - rate limits: each worker counts alone.
 
 This has been tested with the real Supabase client against a stand-in server, not yet against a real Supabase project. Test it on staging before adding workers.

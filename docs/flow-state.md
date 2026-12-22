@@ -25,15 +25,16 @@ separated by `AGENTGUARD_FLOW_NAMESPACE` (its own keys, hashes and lifecycle rec
 | Piece exposure per domain | process / Redis (full) | 24 hours, 4,096 pairs | agent + domain + secret | added up inside one Lua script | bit masks, hashed domains | as above |
 | Manifests, destinations | process / Redis (full) | until changed | deployment | compare-and-set on the whole document | low | full: block. Otherwise **a worker that was not told about a private tool does not label its output** |
 | Lifecycle record | Redis (full) | permanent | deployment | checked inside every script | key id only | block |
-| Vault values | process | until restart | deployment | process lock | **plaintext secrets**, never written to Redis | block (S1). A revocation reaches only the worker that got it |
+| Vault rules | process, or Supabase (`AGENTGUARD_SECRETS_PROVIDER=env`) | until revoked | deployment | single row, read for every use | fingerprint of the value | the request fails |
+| Vault values | process, or each host's environment (env) | until restart | deployment | read once at start | **plaintext secrets**, never written to Redis or Supabase | block (S1) |
 | Approvals | process, or Supabase (needed for several workers) | 15 minutes | request fingerprint | one conditional update | note text | block. Without Supabase, an approval is known only to the worker that created it |
 | Scoped credentials | process, or Supabase (needed for several workers) | 5 minutes by default | agent + tool + action | single row, read for every call | token hash | the request fails |
 | Agent identity, delegations | process, or Supabase (needed for several workers) | permanent | deployment | single row, read for every decision | low | the request fails |
 | Audit chain | process, or Supabase | permanent | deployment | unique sequence number | findings by type, not value | the request fails |
 | Rate limits | process | 1 minute | client address + path | process lock | addresses | each worker counts alone |
 
-Several workers therefore need both full mode and Supabase. Two rows are still per worker: **vault values**, so
-register and revoke a secret on every worker or keep one instance if you use the vault, and **rate limits**.
+Several workers therefore need full mode, Supabase and, if you use the vault, `AGENTGUARD_SECRETS_PROVIDER=env`. Rate
+limits are still per worker.
 
 ## What full mode decides
 
