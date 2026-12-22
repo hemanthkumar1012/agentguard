@@ -100,7 +100,7 @@ Why each rule and severity, and what was rejected: [`docs/decisions/`](docs/deci
 - **Outbound inspection:** provider key formats (AWS, GitHub, Google, Slack, Stripe), JWTs, private keys,
   connection strings, card numbers (Luhn + network prefix), Aadhaar (Verhoeff checksum) and PAN, entropy
   with a word-likeness check, and bounded base64/hex/URL decoding. Only high-severity findings force approval.
-- **Human approvals:** bound to a fingerprint of the exact request, single use, expiring.
+- **Human approvals:** bound to the exact request and to the policy that applied to it, single use, expiring.
 - **Audit trail:** SHA-256 hash chain, restored from Postgres/Supabase when configured.
 - **Policy as code:** the Rego policy and the Python policy are kept in parity by a test that compares
   their decisions over a grid of requests (it found a real gap at risk 60–69).

@@ -18,6 +18,7 @@ class Approval:
     decided_by: str | None = None
     decided_at: datetime | None = None
     consumed_at: datetime | None = None
+    policy_fingerprint: str = ""      # the policy that applied when a human was asked
 
 
 class ApprovalStore:
@@ -45,7 +46,8 @@ class ApprovalStore:
         canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
         return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
-    def create(self, requested_by: str, event_id: str | None = None, request_fingerprint: str = "") -> Approval:
+    def create(self, requested_by: str, event_id: str | None = None, request_fingerprint: str = "",
+               policy_fingerprint: str = "") -> Approval:
         approval = Approval(
             approval_id=f"apr_{uuid4().hex[:16]}",
             event_id=event_id,
@@ -54,6 +56,7 @@ class ApprovalStore:
             status="pending",
             decision_note=None,
             expires_at=datetime.now(timezone.utc) + timedelta(seconds=self.ttl_seconds),
+            policy_fingerprint=policy_fingerprint,
         )
         if self.store is not None:
             self.store.insert_approval(approval)
@@ -99,7 +102,7 @@ class ApprovalStore:
             approval = self.get(approval_id) or approval
         raise ValueError(f"Approval is already {approval.status}")
 
-    def validate_approved(self, approval_id: str, request) -> Approval:
+    def validate_approved(self, approval_id: str, request, policy_fingerprint: str = "") -> Approval:
         approval = self.get(approval_id)
         if approval is None:
             raise ValueError("Approval not found")
@@ -112,10 +115,12 @@ class ApprovalStore:
             raise ValueError("Approval has already been consumed")
         if approval.request_fingerprint != self.fingerprint(request):
             raise ValueError("Approval does not match this request")
+        if approval.policy_fingerprint != policy_fingerprint:
+            raise ValueError("The policy changed after this approval was requested; ask for a new one")
         return approval
 
-    def consume(self, approval_id: str, request) -> Approval:
-        approval = self.validate_approved(approval_id, request)
+    def consume(self, approval_id: str, request, policy_fingerprint: str = "") -> Approval:
+        approval = self.validate_approved(approval_id, request, policy_fingerprint)
         consumed = self._move(approval, status="consumed", consumed_at=datetime.now(timezone.utc))
         if consumed is None:
             raise ValueError("Approval has already been consumed")

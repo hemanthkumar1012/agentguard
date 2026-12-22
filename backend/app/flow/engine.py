@@ -94,6 +94,17 @@ class FlowEngine:
         self.manifests.refresh()
         return self._destinations_of(request, self.manifests.resolve(request.tool, request.action))
 
+    def policy_for(self, request: ActionRequest) -> dict:
+        """The operator settings that decide this request; other tools and destinations do not matter."""
+        self.manifests.refresh()
+        manifest = self.manifests.resolve(request.tool, request.action)
+        return {
+            "mode": self.mode,
+            "manifest": [manifest.known, sorted(c.value for c in manifest.capabilities), manifest.destination_field,
+                         sorted(manifest.readers), list(manifest.readers_from)],
+            "audiences": {d: sorted(self.destinations.audience(d)) for d in self._destinations_of(request, manifest)},
+        }
+
     def context(self, request: ActionRequest) -> FlowContext | None:
         label = self.sessions.resolve(request.agent_id, request.session_id)
         if label is None:

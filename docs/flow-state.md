@@ -27,7 +27,7 @@ separated by `AGENTGUARD_FLOW_NAMESPACE` (its own keys, hashes and lifecycle rec
 | Lifecycle record | Redis (full) | permanent | deployment | checked inside every script | key id only | block |
 | Vault rules | process, or Supabase (`AGENTGUARD_SECRETS_PROVIDER=env`) | until revoked | deployment | single row, read for every use | fingerprint of the value | the request fails |
 | Vault values | process, or each host's environment (env) | until restart | deployment | read once at start | **plaintext secrets**, never written to Redis or Supabase | block (S1) |
-| Approvals | process, or Supabase (needed for several workers) | 15 minutes | request fingerprint | one conditional update | note text | block. Without Supabase, an approval is known only to the worker that created it |
+| Approvals | process, or Supabase (needed for several workers) | 15 minutes | exact request + the policy that applied to it | one conditional update | note text | block. Without Supabase, an approval is known only to the worker that created it |
 | Scoped credentials | process, or Supabase (needed for several workers) | 5 minutes by default | agent + tool + action | single row, read for every call | token hash | the request fails |
 | Agent identity, delegations | process, or Supabase (needed for several workers) | permanent | deployment | single row, read for every decision | low | the request fails |
 | Audit chain | process, or Supabase | permanent | deployment | unique sequence number | findings by type, not value | the request fails |
