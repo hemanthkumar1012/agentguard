@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 import os
 from datetime import datetime, timezone
 from typing import Any
@@ -31,11 +32,22 @@ class SupabaseStore:
             return None
         return cls(create_client(url, key))
 
-    def list_agents(self) -> list[dict[str, Any]]:
-        rows = self.client.table("agents").select("id,agent_id,name,owner,environment,status,created_at").execute().data or []
+    _AGENT_COLUMNS = "id,agent_id,name,owner,environment,status,created_at"
+
+    def _permissions(self, row_id: str) -> list[str]:
+        rows = self.client.table("agent_permissions").select("permission").eq("agent_id", row_id).execute().data or []
+        return [item["permission"] for item in rows]
+
+    def get_agent(self, agent_id: str) -> dict[str, Any] | None:
+        rows = self.client.table("agents").select(self._AGENT_COLUMNS).eq("agent_id", agent_id).limit(1).execute().data or []
+        return {**rows[0], "permissions": self._permissions(rows[0]["id"])} if rows else None
+
+    def list_agents(self, known_permissions: Mapping[str, Iterable[str]]) -> list[dict[str, Any]]:
+        """Every agent; permissions are fetched only for agents that are not in `known_permissions`."""
+        rows = self.client.table("agents").select(self._AGENT_COLUMNS).execute().data or []
         for row in rows:
-            permission_rows = self.client.table("agent_permissions").select("permission").eq("agent_id", row["id"]).execute().data or []
-            row["permissions"] = [item["permission"] for item in permission_rows]
+            known = known_permissions.get(row["agent_id"])
+            row["permissions"] = self._permissions(row["id"]) if known is None else known
         return rows
 
     def insert_agent(self, agent: Any) -> None:
@@ -77,10 +89,11 @@ class SupabaseStore:
         ).order("created_at", desc=True).execute().data or []
         return [{**row, "revoked": bool(row.get("revoked_at"))} for row in rows]
 
-    def list_delegations(self) -> list[dict[str, Any]]:
-        return self.client.table("agent_relationships").select(
-            "source_agent_id,target_agent_id,scopes,enabled"
-        ).eq("enabled", True).execute().data or []
+    def get_delegation(self, source_agent_id: str, target_agent_id: str) -> list[str]:
+        """The delegated scopes; empty if there is no active delegation."""
+        rows = self.client.table("agent_relationships").select("scopes").eq("source_agent_id", source_agent_id).eq(
+            "target_agent_id", target_agent_id).eq("enabled", True).limit(1).execute().data or []
+        return rows[0]["scopes"] if rows else []
 
     def upsert_delegation(self, source_agent_id: str, target_agent_id: str, scopes) -> None:
         self.client.table("agent_relationships").upsert({

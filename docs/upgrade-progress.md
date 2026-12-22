@@ -3,7 +3,7 @@
 | Phase | State |
 |---|---|
 | 1. Shared state and safe dependency failure | done, merged in #44 |
-| 2. Credentials, identity and policy governance | started: approvals are single use across workers |
+| 2. Credentials, identity and policy governance | started: approvals are single use, and suspensions and revocations count, on every worker |
 | 3. Evaluation and observability | not started |
 | 4. Integration and operator experience | not started |
 
@@ -102,4 +102,19 @@ by another. Now, with Supabase, approvals are read fresh and each change is one 
 - **Rollout:** no migration. Stop all old workers first, because they still update without a condition.
 - **Rollback:** deploy the previous release with one worker.
 
-Next: credential revocations and agent suspensions that reach every worker.
+## Phase 2, step 2: suspensions and revocations on every worker
+
+Before, each worker used its own copy: a suspended agent kept working on the others until they restarted, and a revoked
+credential kept working on the worker that issued it. Now, with Supabase, every decision reads the agent, its
+permissions and the credential from the database. Without Supabase, behaviour is the same as before.
+
+- **Evidence:** `tests/test_revocation_workers.py`, 9 tests with the real Supabase client and a stand-in server; 8 of
+  them failed before the change.
+- **Pending:** the same check against a real Supabase, and the added latency there.
+- **Cost:** three small reads for each tool call with a credential, one of them new for credentials issued by the same
+  worker and two for the agent. If the database is down, the request fails and no tool runs.
+- **Visible change:** an agent registered on one worker works on the others at once, without a restart.
+- **Rollout:** no migration; workers can be replaced one at a time, but the old ones keep the old behaviour.
+- **Rollback:** deploy the previous release with one worker.
+
+Next: the secrets provider interface, so that vault values and their revocation are shared too.

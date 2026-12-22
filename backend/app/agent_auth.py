@@ -16,12 +16,11 @@ class AgentAuthorization:
         self.registry = registry
         self.store = store
         self._delegations: dict[tuple[str, str], frozenset[str]] = {}
-        if store is not None:
-            self._load_persisted()
 
-    def _load_persisted(self) -> None:
-        for row in self.store.list_delegations():
-            self._delegations[(row["source_agent_id"], row["target_agent_id"])] = frozenset(row.get("scopes") or [])
+    def _scopes(self, source_agent_id: str, target_agent_id: str) -> frozenset[str]:
+        if self.store is None:
+            return self._delegations.get((source_agent_id, target_agent_id), frozenset())
+        return frozenset(self.store.get_delegation(source_agent_id, target_agent_id))    # may be revoked elsewhere
 
     def grant(self, source_agent_id: str, target_agent_id: str, scopes: set[str]) -> None:
         source = self.registry.get(source_agent_id)
@@ -34,13 +33,13 @@ class AgentAuthorization:
             raise PermissionError("Delegated scopes exceed source agent permissions")
         if self.store is not None:
             self.store.upsert_delegation(source_agent_id, target_agent_id, scopes)
-        self._delegations[(source_agent_id, target_agent_id)] = frozenset(scopes)
+        else:
+            self._delegations[(source_agent_id, target_agent_id)] = frozenset(scopes)
 
     def revoke(self, source_agent_id: str, target_agent_id: str) -> bool:
-        removed = self._delegations.pop((source_agent_id, target_agent_id), None) is not None
         if self.store is not None:
-            removed = self.store.revoke_delegation(source_agent_id, target_agent_id) or removed
-        return removed
+            return self.store.revoke_delegation(source_agent_id, target_agent_id)
+        return self._delegations.pop((source_agent_id, target_agent_id), None) is not None
 
     def check(self, source_agent_id: str, target_agent_id: str, action: str) -> DelegationDecision:
         source = self.registry.get(source_agent_id)
@@ -51,7 +50,7 @@ class AgentAuthorization:
             return DelegationDecision(False, "Source or target agent is not active")
         if action not in target.permissions:
             return DelegationDecision(False, "Target agent does not permit the delegated action")
-        scopes = self._delegations.get((source_agent_id, target_agent_id), frozenset())
+        scopes = self._scopes(source_agent_id, target_agent_id)
         if action not in scopes:
             return DelegationDecision(False, "No delegation exists for the requested action")
         return DelegationDecision(True, "Delegation is explicitly authorized")
