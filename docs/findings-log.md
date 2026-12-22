@@ -5,6 +5,7 @@ Newest first.
 
 | Date | Finding | How it was found | Fix | Test |
 |---|---|---|---|---|
+| 2026-12-23 | **One approval could be used once per worker.** Each worker trusted its cached copy and updated the database without a condition. A rejection made on one worker was not seen by another either. | Listing every piece of state in phase 1; reproduced with two workers over the real Supabase client | With a database, approvals are read fresh and every change is one conditional update, so the database picks the winner | `tests/test_approval_workers.py` |
 | 2026-12-23 | **A tool was private on one worker and unknown on the next.** Manifests and destinations registered through the API stayed in the worker that received them. Behind a load balancer, a CRM read on another worker was not labelled, and the record could then be emailed out: allowed. No document mentioned this. | Listing every piece of state and probing it with two workers | Full shared state: configuration in Redis with compare-and-set | `test_a_manifest_registered_on_one_worker_labels_reads_on_another`, `test_two_processes_act_as_one` |
 | 2026-12-23 | **Two workers stopped 7 of 10 attack traces, one stopped 9.** Fingerprints and secret pieces were indexed per process. | Open issue; measured by replaying the traces through alternating workers | Shared evidence log with keyed hashes, exposure added up in Redis | `test_every_trace_keeps_its_outcome_when_two_workers_take_turns`, `test_two_workers_decide_exactly_like_one_process` |
 | 2026-12-23 | **An empty Redis looked like a new deployment.** After a data loss, default sessions came back clean. | Open issue | Lifecycle record declared by an operator; loss, rollback and foreign writers are detected and blocked; recovery assumes the worst. In labels mode a worker now blocks when a default session it has seen disappears | `tests/test_shared_state.py`, `test_labels_mode_notices_a_default_session_that_disappears` |
@@ -41,10 +42,8 @@ Newest first.
   their common encodings, not a key embedded inside a larger encoded blob.
 - **The live Gemini path is not tested in CI** (no API key there); the agent loop and the request format are
   tested with a scripted model and a mocked transport.
-- **Approvals can be used once per worker.** `ApprovalStore.consume` holds a lock in its own process and updates the
-  database without a condition. Two brokers sharing one (fake) store both consumed the same approval. Phase 2.
 - **Revocations and suspensions reach one worker.** The worker that issued a credential keeps honouring it after another
-  worker revoked it, and agent status is read from the database only at start. Same probe, phase 2.
+  worker revoked it, and agent status is read from the database only at start. Reproduced with two stores over one fake database, phase 2.
 - **Labels mode still has the old gaps.** Without `AGENTGUARD_FLOW_SHARED_STATE=full`, evidence and manifests are per
   worker, and a data loss while no worker is running gives clean default labels.
 - **A Redis rollback is missed if every worker restarts with it** (see the limits in `docs/flow-state.md`).

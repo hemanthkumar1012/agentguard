@@ -26,15 +26,15 @@ separated by `AGENTGUARD_FLOW_NAMESPACE` (its own keys, hashes and lifecycle rec
 | Manifests, destinations | process / Redis (full) | until changed | deployment | compare-and-set on the whole document | low | full: block. Otherwise **a worker that was not told about a private tool does not label its output** |
 | Lifecycle record | Redis (full) | permanent | deployment | checked inside every script | key id only | block |
 | Vault values | process | until restart | deployment | process lock | **plaintext secrets**, never written to Redis | block (S1). A revocation reaches only the worker that got it |
-| Approvals | process, or Supabase | 15 minutes | request fingerprint | **process lock only** | note text | block. With several workers one approval can be consumed twice |
+| Approvals | process, or Supabase (needed for several workers) | 15 minutes | request fingerprint | one conditional update | note text | block. Without Supabase, an approval is known only to the worker that created it |
 | Scoped credentials | process, or Supabase | 5 minutes by default | agent + tool + action | single row | token hash | block. A revocation on another worker is missed by the worker that issued it |
 | Agent identity, delegations | process, or Supabase read at start | permanent | deployment | single row | low | block. A suspension on another worker is missed until restart |
 | Audit chain | process, or Supabase | permanent | deployment | unique sequence number | findings by type, not value | the request fails |
 | Rate limits | process | 1 minute | client address + path | process lock | addresses | each worker counts alone |
 
-The rows for the vault, approvals, credentials and agent identity are **not** fixed in this release. Until
+The rows for the vault, credentials and agent identity are **not** fixed yet. Until
 they are (phase 2), full mode makes the data-flow rules correct across workers, but the API as a whole should
-still run as one instance wherever approvals, revocations or suspensions matter.
+still run as one instance wherever revocations or suspensions matter.
 
 ## What full mode decides
 

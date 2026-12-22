@@ -2,8 +2,8 @@
 
 | Phase | State |
 |---|---|
-| 1. Shared state and safe dependency failure | done locally, waiting for review; CI and the Docker build have not run (see below) |
-| 2. Credentials, identity and policy governance | not started |
+| 1. Shared state and safe dependency failure | done, merged in #44 |
+| 2. Credentials, identity and policy governance | started: approvals are single use across workers |
 | 3. Evaluation and observability | not started |
 | 4. Integration and operator experience | not started |
 
@@ -84,11 +84,22 @@ python -m benchmarks.shared_state     # needs redis-server; starts its own
 
 ### Not verified
 
-- The GitHub Actions workflow was changed but has not run. The new step installs `redis-server`.
-- The Docker image build: no Docker daemon was available. No dependency or Dockerfile changed.
 - Redis over a network, with TLS, with replicas and failover, or under real load.
 
-### Next
+CI, including the Redis outage tests and the Docker builds, passed on pull request #44.
 
-Phase 2. The smallest first step: make approval consumption one conditional database update, so that an approval works
-once in total and not once per worker.
+## Phase 2, step 1: single-use approvals
+
+Before, an approval could be used once on every worker, and a decision made on one worker could be missed or overwritten
+by another. Now, with Supabase, approvals are read fresh and each change is one `UPDATE ... WHERE status = <what we read>`
+(`ApprovalStore._move`, `SupabaseStore.transition_approval`). Without Supabase, behaviour is the same as before.
+
+- **Evidence:** six workers that all read "approved" before any may write: one executes, five are blocked. The tests use
+  the real Supabase client against a stand-in HTTP server. Removing the condition makes them fail.
+- **Pending:** the same check against a real Supabase or PostgREST with the real migrations.
+- **Visible change:** with Supabase, `GET /approvals` now lists the newest first, and each approval lookup reads the
+  database.
+- **Rollout:** no migration. Stop all old workers first, because they still update without a condition.
+- **Rollback:** deploy the previous release with one worker.
+
+Next: credential revocations and agent suspensions that reach every worker.

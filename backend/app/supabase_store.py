@@ -131,14 +131,17 @@ class SupabaseStore:
         ).order("created_at", desc=True).execute().data or []
         return [self._approval(row) for row in rows]
 
-    def update_approval(self, approval: Any) -> None:
-        self.client.table("approvals").update({
-            "status": approval.status, "request_fingerprint": approval.request_fingerprint,
-            "decision_note": approval.decision_note,
-            "decided_by": approval.decided_by,
+    def transition_approval(self, approval: Any, from_status: str) -> bool:
+        """Writes the new state only if the row still has `from_status`. False: another worker was faster.
+
+        PostgREST runs this as one UPDATE ... WHERE and returns the rows it changed.
+        """
+        response = self.client.table("approvals").update({
+            "status": approval.status, "decision_note": approval.decision_note, "decided_by": approval.decided_by,
             "decided_at": approval.decided_at.isoformat() if approval.decided_at else None,
             "consumed_at": approval.consumed_at.isoformat() if approval.consumed_at else None,
-        }).eq("approval_id", approval.approval_id).execute()
+        }).eq("approval_id", approval.approval_id).eq("status", from_status).is_("consumed_at", "null").execute()
+        return bool(response.data)
 
     # Chain order is the sequence number, not created_at: clocks on different workers disagree.
     _EVENT_COLUMNS = ("event_id,agent_id,action,target,decision,risk_score,reason,risk_factors,data_findings,tool,"
