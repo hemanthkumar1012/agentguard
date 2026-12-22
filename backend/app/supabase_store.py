@@ -112,7 +112,9 @@ class SupabaseStore:
     def insert_approval(self, approval: Any) -> None:
         self.client.table("approvals").insert({
             "approval_id": approval.approval_id, "event_id": approval.event_id,
-            "requested_by": approval.requested_by, "request_fingerprint": approval.request_fingerprint,
+            "requested_by": approval.requested_by,
+            # "<request>:<policy>" in one text column, so binding to the policy needed no migration
+            "request_fingerprint": f"{approval.request_fingerprint}:{approval.policy_fingerprint}",
             "status": approval.status,
             "decision_note": approval.decision_note, "expires_at": approval.expires_at.isoformat(),
             "decided_by": approval.decided_by,
@@ -123,9 +125,10 @@ class SupabaseStore:
     @staticmethod
     def _approval(row: dict[str, Any]):
         from app.approvals import Approval
+        request_fingerprint, _, policy_fingerprint = (row.get("request_fingerprint") or "").partition(":")
         return Approval(
             approval_id=row["approval_id"], event_id=row.get("event_id"), requested_by=row["requested_by"],
-            request_fingerprint=row.get("request_fingerprint", ""), status=row["status"], decision_note=row.get("decision_note"),
+            request_fingerprint=request_fingerprint, policy_fingerprint=policy_fingerprint, status=row["status"], decision_note=row.get("decision_note"),
             expires_at=datetime.fromisoformat(row["expires_at"].replace("Z", "+00:00")),
             decided_by=row.get("decided_by"),
             decided_at=datetime.fromisoformat(row["decided_at"].replace("Z", "+00:00")) if row.get("decided_at") else None,

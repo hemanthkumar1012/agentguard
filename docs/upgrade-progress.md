@@ -3,7 +3,7 @@
 | Phase | State |
 |---|---|
 | 1. Shared state and safe dependency failure | done, merged in #44 |
-| 2. Credentials, identity and policy governance | started: approvals are single use, and suspensions, revocations and vault rules count, on every worker |
+| 2. Credentials, identity and policy governance | started: approvals are single use and end when the policy changes, and suspensions, revocations and vault rules count, on every worker |
 | 3. Evaluation and observability | not started |
 | 4. Integration and operator experience | not started |
 
@@ -130,4 +130,16 @@ rules are in Supabase. Reasons and limits: [ADR 0009](decisions/0009-vault-rules
 - **Rollout:** apply 0005, set the values and the provider on every worker, restart, register the rules.
 - **Rollback:** set the provider back to `memory`, restart, register secrets with their values. The table can stay.
 
-Next: approvals bound to the policy version, then immutable policy versions with separate author and reviewer.
+## Phase 2, step 4: approvals end when the policy changes
+
+An approval was bound to the exact request. It is now also bound to the policy that applied to it: the tool's manifest, the
+audience of each destination, the flow mode, the policy engine and `AGENTGUARD_POLICY_VERSION`. Changes to other tools or
+destinations do not cancel it.
+
+- **Evidence:** `tests/test_approval_policy.py`, 8 tests; the 3 policy-change cases were allowed before the change.
+- **Limit:** a change inside an OPA policy is visible only if `AGENTGUARD_POLICY_VERSION` changes with it.
+- **Rollout:** no migration; the binding uses the existing `request_fingerprint` column. Approvals still open during the
+  upgrade (15 minutes at most) must be asked for again.
+- **Rollback:** deploy the previous release. It refuses approvals made by this one, so those must be asked for again too.
+
+Next: immutable policy versions with separate author and reviewer.

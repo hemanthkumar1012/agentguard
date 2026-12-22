@@ -1,5 +1,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass
+import hashlib
+import json
 
 from app.audit import AuditLedger
 from app.approvals import ApprovalStore
@@ -97,12 +99,20 @@ class ToolGateway:
                     flow_rule = verdict.rule
                     response = response.model_copy(update={"decision": verdict.decision, "reason": verdict.reason})
 
+        policy = ""
+        if response.decision == Decision.REQUIRE_APPROVAL and self.approvals is not None:
+            try:
+                policy = self._policy_fingerprint(request)
+            except FlowStateUnavailable as exc:
+                response = self._blocked(request, FLOW_STATE_UNAVAILABLE_REASON)
+                factors, flow_rule = [*factors, *self._unavailable_factors(exc)], "F0"
+
         if response.decision == Decision.REQUIRE_APPROVAL and request.approval_id and self.approvals is not None:
             try:
                 if consume_approval:
-                    self.approvals.consume(request.approval_id, request)
+                    self.approvals.consume(request.approval_id, request, policy)
                 else:
-                    self.approvals.validate_approved(request.approval_id, request)
+                    self.approvals.validate_approved(request.approval_id, request, policy)
                 response = response.model_copy(
                     update={
                         "decision": Decision.ALLOW,
@@ -138,6 +148,7 @@ class ToolGateway:
                 requested_by=request.agent_id,
                 event_id=event.event_id,
                 request_fingerprint=self.approvals.fingerprint(request),
+                policy_fingerprint=policy,
             )
             response = response.model_copy(update={"approval_id": approval.approval_id})
         if response.decision == Decision.ALLOW and self.flow is not None:
@@ -157,6 +168,13 @@ class ToolGateway:
                     event_type="flow.label.error",
                 )
         return GatewayResult(decision=response, event_id=event.event_id)
+
+    def _policy_fingerprint(self, request: ActionRequest) -> str:
+        """What an approval is bound to besides the request. Policy text in OPA is not visible from here:
+        whoever changes it must also change AGENTGUARD_POLICY_VERSION."""
+        policy = {"version": settings.policy_version, "engine": "opa" if settings.opa_url else "python",
+                  "flow": self.flow.policy_for(request) if self.flow is not None else None}
+        return hashlib.sha256(json.dumps(policy, sort_keys=True).encode()).hexdigest()[:16]
 
     @staticmethod
     def _unavailable_factors(exc: FlowStateUnavailable) -> list[str]:

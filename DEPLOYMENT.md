@@ -39,8 +39,10 @@ the API intentionally stays in zero-config in-memory development mode.
 
 Requests that require approval return an `approval_id`. After an operator approves that
 request, the caller must retry the identical request with that `approval_id`. The approval
-is bound to the request fingerprint and is consumed after one successful authorization,
-preventing approval replay or request substitution.
+is bound to the request and to the policy that applied to it, and is consumed after one successful
+authorization, preventing approval replay or request substitution. If the tool's manifest, a destination's
+audience, the flow mode or `AGENTGUARD_POLICY_VERSION` changes in between, a new approval is needed. AgentGuard
+cannot see changes inside an OPA policy: change `AGENTGUARD_POLICY_VERSION` together with it.
 
 ## 2. Deploy the complete stack on Render
 
