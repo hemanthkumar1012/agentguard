@@ -5,6 +5,7 @@ Newest first.
 
 | Date | Finding | How it was found | Fix | Test |
 |---|---|---|---|---|
+| 2026-12-23 | **A revoked secret still worked on other workers.** Vault rules and values lived in each process, so a revocation reached one worker and a restart lost everything. | Ownership table of phase 1 | Rules in Supabase, values in the host's environment, checked again right before execution | `tests/test_shared_vault.py` |
 | 2026-12-23 | **A stopped agent kept working on other workers.** Agent status was read from the database only at start, and the worker that issued a credential kept honouring it after another worker revoked it. Delegations had the same problem. | Listing every piece of state in phase 1; reproduced with two workers over the real Supabase client | With a database, agent, credential and delegation are read fresh for every decision | `tests/test_revocation_workers.py` |
 | 2026-12-23 | **One approval could be used once per worker.** Each worker trusted its cached copy and updated the database without a condition. A rejection made on one worker was not seen by another either. | Listing every piece of state in phase 1; reproduced with two workers over the real Supabase client | With a database, approvals are read fresh and every change is one conditional update, so the database picks the winner | `tests/test_approval_workers.py` |
 | 2026-12-23 | **A tool was private on one worker and unknown on the next.** Manifests and destinations registered through the API stayed in the worker that received them. Behind a load balancer, a CRM read on another worker was not labelled, and the record could then be emailed out: allowed. No document mentioned this. | Listing every piece of state and probing it with two workers | Full shared state: configuration in Redis with compare-and-set | `test_a_manifest_registered_on_one_worker_labels_reads_on_another`, `test_two_processes_act_as_one` |
@@ -38,9 +39,8 @@ Newest first.
 
 ## Open issues
 
-- **Vault values live in process memory.** Credential injection keeps keys out of the agent, but the vault
-  itself should load values from a KMS or secrets manager; output scrubbing catches whole-value copies and
-  their common encodings, not a key embedded inside a larger encoded blob.
+- **No managed KMS yet.** Values come from process memory or the host's environment. Output scrubbing catches
+  whole-value copies and their common encodings, not a key embedded inside a larger encoded blob.
 - **The live Gemini path is not tested in CI** (no API key there); the agent loop and the request format are
   tested with a scripted model and a mocked transport.
 - **Labels mode still has the old gaps.** Without `AGENTGUARD_FLOW_SHARED_STATE=full`, evidence and manifests are per

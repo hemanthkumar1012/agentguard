@@ -156,6 +156,29 @@ class SupabaseStore:
         }).eq("approval_id", approval.approval_id).eq("status", from_status).is_("consumed_at", "null").execute()
         return bool(response.data)
 
+    # Rules for injected secrets. The value is never sent here, only a short fingerprint of it.
+    _VAULT_COLUMNS = "name,allowed_destinations,allowed_agents,value_fingerprint,created_at"
+
+    def upsert_vault_secret(self, name: str, allowed_destinations, allowed_agents, value_fingerprint: str, created_at) -> None:
+        self.client.table("vault_secrets").upsert({
+            "name": name, "allowed_destinations": list(allowed_destinations), "allowed_agents": list(allowed_agents),
+            "value_fingerprint": value_fingerprint, "created_at": created_at.isoformat(), "revoked_at": None,
+        }, on_conflict="name").execute()
+
+    def get_vault_secret(self, name: str) -> dict[str, Any] | None:
+        rows = self.client.table("vault_secrets").select(self._VAULT_COLUMNS).eq("name", name).is_(
+            "revoked_at", "null").limit(1).execute().data or []
+        return rows[0] if rows else None
+
+    def list_vault_secrets(self) -> list[dict[str, Any]]:
+        return self.client.table("vault_secrets").select(self._VAULT_COLUMNS).is_("revoked_at", "null").execute().data or []
+
+    def revoke_vault_secret(self, name: str) -> bool:
+        response = self.client.table("vault_secrets").update(
+            {"revoked_at": datetime.now(timezone.utc).isoformat()}
+        ).eq("name", name).is_("revoked_at", "null").execute()
+        return bool(response.data)
+
     # Chain order is the sequence number, not created_at: clocks on different workers disagree.
     _EVENT_COLUMNS = ("event_id,agent_id,action,target,decision,risk_score,reason,risk_factors,data_findings,tool,"
                       "credential_id,correlation_id,policy_version,event_type,created_at,previous_hash,event_hash,seq")

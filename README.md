@@ -167,6 +167,8 @@ Apply the migrations in `supabase/migrations/` before setting `AGENTGUARD_ENV=pr
   least 32 random characters) and one `python -m app.flow.state_cli init`; see [`docs/flow-state.md`](docs/flow-state.md).
   Optional: `AGENTGUARD_FLOW_EVIDENCE_TTL` (seconds, default 604800), `AGENTGUARD_FLOW_NAMESPACE` (one Redis for several
   deployments).
+- `AGENTGUARD_SECRETS_PROVIDER`: `memory` (default) or `env`: values from `AGENTGUARD_SECRET_<NAME>`, rules in Supabase
+  ([ADR 0009](docs/decisions/0009-vault-rules-in-the-database-values-on-the-host.md)).
 - `AGENTGUARD_PUBLIC_DEMO`: `on` or `off` for the public `/demo` endpoints (synthetic data, a fresh gateway per call,
   nothing executed). Off by default when `AGENTGUARD_ENV=production`.
 - `AGENTGUARD_DEMO_URL` (frontend): the API the demo page calls.
@@ -179,7 +181,8 @@ Apply the migrations in `supabase/migrations/` before setting `AGENTGUARD_ENV=pr
 Listed with proposed fixes in [`docs/findings-log.md`](docs/findings-log.md#open-issues). The main ones:
 without `AGENTGUARD_FLOW_SHARED_STATE=full`, fingerprints, secret pieces and tool manifests are per worker, and default
 labels can come back clean if Redis loses data; without Supabase, agents, credentials and approvals are per worker;
-vault values and their revocation live in each process's memory (production should use a KMS).
+vault secrets live in each process's memory unless `AGENTGUARD_SECRETS_PROVIDER=env` keeps the values on the host and the
+rules in Supabase; no managed KMS is supported yet.
 
 ## Repository layout
 

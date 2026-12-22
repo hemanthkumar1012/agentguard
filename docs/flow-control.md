@@ -98,3 +98,8 @@ curl -X POST $API/vault/secrets ... -d '{"name": "razorpay", "value": "<the real
 The agent puts `{{secret:razorpay}}` where the key goes (for example `"Authorization": "Bearer {{secret:razorpay}}"`).
 A handle in a request to any other destination, or from another agent, is blocked (rule S1). The gateway
 replaces the handle only when it runs the tool, and scrubs the key out of the tool's output.
+
+**With several workers, or to keep secrets across restarts:** apply `supabase/migrations/0005_vault_secrets.sql`, set
+`AGENTGUARD_SECRETS_PROVIDER=env`, and set each value on the host as `AGENTGUARD_SECRET_RAZORPAY`. Then register the rule
+with the same request, but without `value`. To change a value: update it on the host, restart all workers, and register
+the rule again to confirm it. Requests using it are blocked in between. A revocation counts on every worker at once.

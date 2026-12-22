@@ -1,3 +1,5 @@
+import os
+
 from app.audit import AuditLedger
 from app.approvals import ApprovalStore
 from app.config import settings, shared_state
@@ -5,7 +7,8 @@ from app.credentials import CredentialBroker
 from app.flow.engine import FlowEngine
 from app.gateway import ToolGateway
 from app.identity import AgentRegistry
-from app.vault import SecretVault
+from app.secrets_provider import EnvSecretsProvider
+from app.vault import SecretVault, SharedSecretVault
 from app.supabase_store import SupabaseStore
 
 
@@ -38,6 +41,18 @@ def build_flow_engine(config=settings) -> FlowEngine:
 
 
 flow_engine = build_flow_engine()
-secret_vault = SecretVault()
+
+
+def build_vault(config=settings, store=persistence) -> SecretVault:
+    if config.secrets_provider == "memory":
+        return SecretVault()
+    if config.secrets_provider != "env":
+        raise ValueError("AGENTGUARD_SECRETS_PROVIDER must be 'memory' or 'env'")
+    if store is None:
+        raise ValueError("AGENTGUARD_SECRETS_PROVIDER=env keeps its rules in Supabase, which is not configured")
+    return SharedSecretVault(EnvSecretsProvider(os.environ), store)
+
+
+secret_vault = build_vault()
 tool_gateway = ToolGateway(agent_registry, audit_ledger, credential_broker, approval_store, flow=flow_engine,
                            vault=secret_vault)
