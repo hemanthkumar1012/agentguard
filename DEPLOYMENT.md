@@ -99,6 +99,18 @@ Do **not** use `NEXT_PUBLIC_AGENTGUARD_API_KEY`. The browser must never receive 
 
 The dashboard calls `/api/control-plane/snapshot`; the Next.js server route forwards that request to the protected API and injects the API key server-side.
 
+### The public demo
+
+The live demo runs as two Vercel projects from this repository:
+
+| Project | Root Directory | Serves |
+|---|---|---|
+| `agentguard-lv3q` | repository root | the demo at `/` and the operator console at `/console` |
+| `agentguard-api` | `backend` | the API, including the public `/demo` endpoints |
+
+The demo page calls `AGENTGUARD_DEMO_URL`, or the public demo API when it is not set. The `/demo` endpoints use synthetic
+data, need no key and are off when `AGENTGUARD_ENV=production` unless `AGENTGUARD_PUBLIC_DEMO=on`.
+
 ## 4. CORS and browser access
 
 The dashboard uses a server-side proxy, so the API credential is not exposed to browser JavaScript. Keep `AGENTGUARD_CORS_ORIGINS` restricted to the frontend origin that needs direct API access.
