@@ -103,3 +103,18 @@ replaces the handle only when it runs the tool, and scrubs the key out of the to
 `AGENTGUARD_SECRETS_PROVIDER=env`, and set each value on the host as `AGENTGUARD_SECRET_RAZORPAY`. Then register the rule
 with the same request, but without `value`. To change a value: update it on the host, restart all workers, and register
 the rule again to confirm it. Requests using it are blocked in between. A revocation counts on every worker at once.
+
+## 9. Change the policy with a second pair of eyes
+
+```bash
+curl $API/policies/live -H "x-api-key: $ANN" > policy.json         # the complete policy in use
+# edit policy.json, add "note": "why", then propose it as a whole (admin):
+curl -X POST $API/policies -H "x-api-key: $ANN" -H 'content-type: application/json' -d @policy.json
+curl $API/policies/pol_… -H "x-api-key: $BOB"                      # differences, what gets weaker, replayed traces
+curl -X POST $API/policies/pol_…/decision -H "x-api-key: $BOB" ... -d '{"approved": true}'     # not the author
+curl -X POST $API/policies/pol_…/activate -H "x-api-key: $ANN" ... -d '{}'                     # admin
+curl -X POST $API/policies/pol_…/activate -H "x-api-key: $ANN" ... -d '{"rollback": true}'     # return to an earlier one
+```
+
+Apply `supabase/migrations/0006_policy_versions.sql` first. `AGENTGUARD_POLICY_GOVERNANCE=required` turns direct edits
+(steps 1 and 2) off. Without Redis, the last activated version is put back after a restart in this mode.

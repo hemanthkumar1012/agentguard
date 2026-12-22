@@ -24,6 +24,7 @@ separated by `AGENTGUARD_FLOW_NAMESPACE` (its own keys, hashes and lifecycle rec
 | Secret pieces | process / Redis (full) | as above, 512 secrets | agent, across sessions | as above | keyed hashes, no text | as above |
 | Piece exposure per domain | process / Redis (full) | 24 hours, 4,096 pairs | agent + domain + secret | added up inside one Lua script | bit masks, hashed domains | as above |
 | Manifests, destinations | process / Redis (full) | until changed | deployment | compare-and-set on the whole document | low | full: block. Otherwise **a worker that was not told about a private tool does not label its output** |
+| Policy versions and history | process, or Supabase | permanent | deployment | rows are only added; activation compares the live fingerprint | operator ids, notes | the request fails; the policy in use stays |
 | Lifecycle record | Redis (full) | permanent | deployment | checked inside every script | key id only | block |
 | Vault rules | process, or Supabase (`AGENTGUARD_SECRETS_PROVIDER=env`) | until revoked | deployment | single row, read for every use | fingerprint of the value | the request fails |
 | Vault values | process, or each host's environment (env) | until restart | deployment | read once at start | **plaintext secrets**, never written to Redis or Supabase | block (S1) |

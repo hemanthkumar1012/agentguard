@@ -102,6 +102,8 @@ Why each rule and severity, and what was rejected: [`docs/decisions/`](docs/deci
   with a word-likeness check, and bounded base64/hex/URL decoding. Only high-severity findings force approval.
 - **Human approvals:** bound to the exact request and to the policy that applied to it, single use, expiring.
 - **Audit trail:** SHA-256 hash chain, restored from Postgres/Supabase when configured.
+- **Policy versions:** a change to manifests or destinations can require a second person, who sees what gets weaker and
+  which recorded traces change; a version that lets a recorded attack through cannot be approved.
 - **Policy as code:** the Rego policy and the Python policy are kept in parity by a test that compares
   their decisions over a grid of requests (it found a real gap at risk 60–69).
 - **Hardening:** operator roles (admin/reviewer/viewer), constant-time key comparison, fail-closed
@@ -146,6 +148,7 @@ Apply the migrations in `supabase/migrations/` before setting `AGENTGUARD_ENV=pr
 | Flow | `POST /flow/sessions`, `GET /flow/sessions/{id}`, `POST /flow/sessions/{id}/close` | Session labels |
 | Flow | `GET/POST /flow/manifests`, `GET/POST /flow/destinations`, `GET /flow/status` | Tool capabilities, destination audiences |
 | Flow | `POST /flow/check-output` | Neutralise leaking URLs in a model reply before rendering |
+| Policies | `GET/POST /policies`, `GET /policies/live`, `POST /policies/{id}/decision`, `POST /policies/{id}/activate` | Versions: propose, review, activate, roll back |
 | Vault | `POST /vault/secrets`, `GET /vault/secrets`, `POST /vault/secrets/{name}/revoke` | Injected credentials (values never returned) |
 | Security | `POST /security/inspect`, `POST /security/risk`, `POST /security/credentials`, `POST /security/credentials/{id}/revoke` | Inspection, risk, credentials |
 | Approvals | `/approvals/*` | Human approval workflow |
@@ -167,6 +170,8 @@ Apply the migrations in `supabase/migrations/` before setting `AGENTGUARD_ENV=pr
   least 32 random characters) and one `python -m app.flow.state_cli init`; see [`docs/flow-state.md`](docs/flow-state.md).
   Optional: `AGENTGUARD_FLOW_EVIDENCE_TTL` (seconds, default 604800), `AGENTGUARD_FLOW_NAMESPACE` (one Redis for several
   deployments).
+- `AGENTGUARD_POLICY_GOVERNANCE`: `off` (default) or `required`: manifests and destinations change only through reviewed
+  versions ([ADR 0010](docs/decisions/0010-policy-versions.md)). Needs Supabase and two operator keys.
 - `AGENTGUARD_SECRETS_PROVIDER`: `memory` (default) or `env`: values from `AGENTGUARD_SECRET_<NAME>`, rules in Supabase
   ([ADR 0009](docs/decisions/0009-vault-rules-in-the-database-values-on-the-host.md)).
 - `AGENTGUARD_PUBLIC_DEMO`: `on` or `off` for the public `/demo` endpoints (synthetic data, a fresh gateway per call,

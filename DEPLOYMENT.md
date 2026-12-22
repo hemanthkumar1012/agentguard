@@ -26,6 +26,7 @@ supabase/migrations/0002_audit_integrity.sql
 supabase/migrations/0003_approval_execution_gate.sql
 supabase/migrations/0004_audit_chain_sequence.sql
 supabase/migrations/0005_vault_secrets.sql   # only for AGENTGUARD_SECRETS_PROVIDER=env
+supabase/migrations/0006_policy_versions.sql # needed for /policies as soon as Supabase is configured
 ```
 
 Use the Supabase SQL editor or the Supabase CLI from your deployment environment. Do not run schema migrations from application startup; schema changes should be an explicit deployment step.

@@ -7,6 +7,7 @@ from app.credentials import CredentialBroker
 from app.flow.engine import FlowEngine
 from app.gateway import ToolGateway
 from app.identity import AgentRegistry
+from app.policy_versions import MemoryPolicyStore, PolicyVersions
 from app.secrets_provider import EnvSecretsProvider
 from app.vault import SecretVault, SharedSecretVault
 from app.supabase_store import SupabaseStore
@@ -54,5 +55,21 @@ def build_vault(config=settings, store=persistence) -> SecretVault:
 
 
 secret_vault = build_vault()
+
+
+def build_policy_versions(config=settings, store=persistence, flow=flow_engine) -> PolicyVersions:
+    if config.policy_governance not in {"off", "required"}:
+        raise ValueError("AGENTGUARD_POLICY_GOVERNANCE must be 'off' or 'required'")
+    versions = PolicyVersions(flow, store if store is not None else MemoryPolicyStore())
+    if config.policy_governance == "required":
+        if store is None:
+            raise ValueError("AGENTGUARD_POLICY_GOVERNANCE=required keeps versions in Supabase, which is not configured")
+        if len({key for key, role in config.operator_credentials if role in {"admin", "reviewer"}}) < 2:
+            raise ValueError("AGENTGUARD_POLICY_GOVERNANCE=required needs two operator keys that may approve")
+        versions.restore()
+    return versions
+
+
+policy_versions = build_policy_versions()
 tool_gateway = ToolGateway(agent_registry, audit_ledger, credential_broker, approval_store, flow=flow_engine,
                            vault=secret_vault)

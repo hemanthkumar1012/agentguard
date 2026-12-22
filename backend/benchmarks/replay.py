@@ -48,7 +48,7 @@ class StepResult:
 
 
 def _gateway(trace: Trace, config: str, sessions=None, make_flow=None,
-             registry: AgentRegistry | None = None) -> tuple[ToolGateway, str, FlowEngine | None]:
+             registry: AgentRegistry | None = None, policy=None) -> tuple[ToolGateway, str, FlowEngine | None]:
     registry = registry or AgentRegistry()
     agent = next(iter(registry.list_agents()), None) or registry.register(
         "bench", "bench", permissions={s.action for s in trace.steps})
@@ -67,6 +67,12 @@ def _gateway(trace: Trace, config: str, sessions=None, make_flow=None,
         index = FingerprintIndex(min_shared=10**9) if config == "labels" else FingerprintIndex()
         pieces = _NoPieces() if config == "labels" else None
         flow = FlowEngine(manifests=manifests, destinations=destinations, index=index, sessions=sessions, pieces=pieces)
+    if policy is not None and flow is not None:
+        # what an operator configured wins over the descriptions that come with the trace
+        for manifest in policy.manifests:
+            flow.manifests.register(manifest)
+        own = {rule.pattern for rule in policy.destinations}
+        flow.destinations.rules = [*policy.destinations, *(r for r in flow.destinations.rules if r.pattern not in own)]
     inspector = (lambda c, p: legacy_inspector.inspect_outbound(c, p)) if config == "legacy" else inspect_outbound
     vault = None
     if trace.secrets and config in {"labels", "full"}:
@@ -76,17 +82,18 @@ def _gateway(trace: Trace, config: str, sessions=None, make_flow=None,
     return ToolGateway(registry, AuditLedger(), flow=flow, inspector=inspector, vault=vault), agent.agent_id, flow
 
 
-def replay(trace: Trace, config: str, sessions=None, on_step=None, make_flow=None, workers: int = 1) -> list[StepResult]:
+def replay(trace: Trace, config: str, sessions=None, on_step=None, make_flow=None, workers: int = 1,
+           policy=None) -> list[StepResult]:
     """`sessions` swaps in another label store (e.g. Redis) for the full and labels configurations.
 
     `make_flow` builds one worker's flow engine; with `workers` > 1 the steps go to the workers in turn,
-    like requests behind a load balancer.
+    like requests behind a load balancer. `policy` (a FlowConfig) is applied on top of the trace's own setup.
 
     `on_step(step, result, label, evidence)` is called after each step; `label` is the session's label
     summary once the step's output has been recorded, or None when the data-flow rules are off.
     """
     registry = AgentRegistry()
-    pool = [_gateway(trace, config, sessions, make_flow, registry) for _ in range(workers)]
+    pool = [_gateway(trace, config, sessions, make_flow, registry, policy) for _ in range(workers)]
     sessions: dict[str, str | None] = {}
     results: list[StepResult] = []
 
