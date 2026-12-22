@@ -2,7 +2,8 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from app.identity import AgentStatus
-from app.services import agent_registry
+from app.flow.session import FlowStateUnavailable
+from app.services import agent_registry, flow_engine
 
 router = APIRouter(prefix="/agents", tags=["agents"])
 
@@ -28,7 +29,13 @@ def _serialize_agent(agent):
 
 @router.post("", status_code=201)
 def register_agent(request: RegisterAgentRequest):
-    return _serialize_agent(agent_registry.register(request.name, request.owner, request.environment, request.permissions))
+    agent = agent_registry.register(request.name, request.owner, request.environment, request.permissions)
+    if hasattr(flow_engine.sessions, "open_default"):
+        try:
+            flow_engine.sessions.open_default(agent.agent_id)
+        except FlowStateUnavailable:
+            pass        # the agent stays registered; its default session is then judged on first use
+    return _serialize_agent(agent)
 
 
 @router.get("")

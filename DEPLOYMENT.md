@@ -24,6 +24,7 @@ Create a Supabase project and apply, in order:
 supabase/migrations/0001_agentguard_core.sql
 supabase/migrations/0002_audit_integrity.sql
 supabase/migrations/0003_approval_execution_gate.sql
+supabase/migrations/0004_audit_chain_sequence.sql
 ```
 
 Use the Supabase SQL editor or the Supabase CLI from your deployment environment. Do not run schema migrations from application startup; schema changes should be an explicit deployment step.
@@ -135,9 +136,13 @@ After deployment:
 
 ## 6. Important scaling boundary
 
-The current enforcement runtime keeps the rate limiter and active audit-chain state in process memory while persisting authoritative records in Supabase. Deploy the API as a single instance until a distributed rate limiter and concurrency-safe event sequencing layer are introduced.
+Deploy the API as a single instance. The audit chain (migration 0004) and, with `AGENTGUARD_FLOW_SHARED_STATE=full`, the data-flow rules are safe with several workers. These are not yet:
 
-For horizontal scaling, add a shared rate-limit store (for example Redis) and a database-backed serialization strategy for audit event appends before increasing API replicas.
+- approvals: one approval can be consumed once per worker;
+- credential revocations and agent suspensions: other workers may keep honouring the old state;
+- vault values and rate limits: held by each worker.
+
+[`docs/flow-state.md`](docs/flow-state.md) lists every piece of state, how it fails, and the drain, upgrade and rollback steps.
 
 ## 7. Local production-like container check
 

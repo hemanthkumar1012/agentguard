@@ -13,8 +13,9 @@ How:
   not expire;
 - any Redis error becomes FlowStateUnavailable, which the gateway turns into a block.
 
-Limit: if Redis loses data (flushed, no persistence), default labels come back clean. Run Redis
-with persistence (AOF) for this store.
+Limits: fingerprints, secret pieces and tool manifests stay in each worker, and if Redis loses data
+while no worker is running, default labels come back clean. app/flow/shared_store.py
+(AGENTGUARD_FLOW_SHARED_STATE=full) removes both. Run Redis with persistence (AOF) either way.
 """
 from __future__ import annotations
 
@@ -66,16 +67,19 @@ def _redis_errors() -> tuple[type[BaseException], ...]:
 
 
 class RedisSessionStore:
-    def __init__(self, client, ttl_seconds: int = 86_400) -> None:
+    def __init__(self, client, ttl_seconds: int = 86_400, prefix: str = KEY_PREFIX) -> None:
         self.redis = client
         self.ttl_ms = ttl_seconds * 1000
+        self.prefix = prefix
         self._errors = _redis_errors()
+        self._seen_defaults: set[str] = set()
+        self._mode_checked = False
 
     @classmethod
-    def from_url(cls, url: str, ttl_seconds: int = 86_400) -> "RedisSessionStore":
+    def from_url(cls, url: str, ttl_seconds: int = 86_400, prefix: str = KEY_PREFIX) -> "RedisSessionStore":
         import redis
 
-        return cls(redis.Redis.from_url(url, decode_responses=True, socket_timeout=0.5), ttl_seconds)
+        return cls(redis.Redis.from_url(url, decode_responses=True, socket_timeout=0.5), ttl_seconds, prefix)
 
     # --- low level -----------------------------------------------------------------------------
 
@@ -83,18 +87,26 @@ class RedisSessionStore:
         try:
             return self.redis.execute_command(*args)
         except self._errors as exc:
-            raise FlowStateUnavailable(f"session store unavailable: {exc}") from exc
+            code = "timeout" if type(exc).__name__ == "TimeoutError" else "unreachable"
+            raise FlowStateUnavailable(f"session store unavailable: {exc}", code) from exc
+
+    @staticmethod
+    def _parse(doc: str) -> SessionLabel:
+        try:
+            return SessionLabel.from_dict(json.loads(doc))
+        except (ValueError, KeyError, TypeError) as exc:
+            raise FlowStateUnavailable("a stored session label is damaged", "damaged-label") from exc
 
     def _load(self, session_id: str) -> SessionLabel | None:
-        version, doc = self._call("HMGET", KEY_PREFIX + session_id, "version", "doc")
+        version, doc = self._call("HMGET", self.prefix + session_id, "version", "doc")
         if version is None or doc is None:
             return None
-        return SessionLabel.from_dict(json.loads(doc))
+        return self._parse(doc)
 
     def _write(self, label: SessionLabel, expected: int) -> bool:
         ttl = 0 if label.session_id.startswith("default:") else self.ttl_ms
         label.version = expected + 1
-        written = self._call("EVAL", _CAS, 1, KEY_PREFIX + label.session_id, str(expected), str(label.version),
+        written = self._call("EVAL", _CAS, 1, self.prefix + label.session_id, str(expected), str(label.version),
                              json.dumps(label.to_dict()), str(ttl))
         return int(written) == 1
 
@@ -104,16 +116,17 @@ class RedisSessionStore:
                 time.sleep(random.uniform(0, min(BACKOFF_CAP_SECONDS, BACKOFF_BASE_SECONDS * 2 ** attempt)))
             current = self._load(session_id)
             if current is None:
-                raise FlowStateUnavailable(f"session {session_id} disappeared while being updated")
+                raise FlowStateUnavailable(f"session {session_id} disappeared while being updated", "session-lost")
             expected = current.version
             result = change(current)
             if self._write(current, expected):
                 return current, result
-        raise FlowStateUnavailable(f"session {session_id} is being updated too often to write safely")
+        raise FlowStateUnavailable(f"session {session_id} is being updated too often to write safely", "contention")
 
     # --- the SessionStore interface ------------------------------------------------------------
 
     def create(self, agent_id: str, purpose: str = "") -> SessionLabel:
+        self._refuse_full_mode_state()
         label = SessionLabel(session_id=new_session_id(), agent_id=agent_id, purpose=purpose)
         if not self._write(label, expected=0):
             raise FlowStateUnavailable("session id collision")
@@ -124,18 +137,37 @@ class RedisSessionStore:
 
     def resolve(self, agent_id: str, session_id: str | None) -> SessionLabel | None:
         if session_id is None or session_id == default_session_id(agent_id):
-            key = default_session_id(agent_id)
-            label = self._load(key)
-            if label is None:
-                fresh = SessionLabel(session_id=key, agent_id=agent_id, purpose="default")
-                if not self._write(fresh, expected=0):     # another worker created it first
-                    label = self._load(key)
-                else:
-                    label = fresh
-            return label
+            return self._resolve_default(agent_id)
+        self._refuse_full_mode_state()
         label = self._load(session_id)
         if label is None or label.closed or label.agent_id != agent_id:
             return None
+        return label
+
+    def _refuse_full_mode_state(self) -> None:
+        """Labels alone are weaker than full mode, so a worker started without the setting must not join
+        a deployment that runs it. `python -m app.flow.state_cli retire` makes the step down explicit."""
+        if not self._mode_checked:
+            status = self._call("HGET", self.prefix.removesuffix("session:") + "state", "status")
+            if status not in (None, "retired"):
+                raise FlowStateUnavailable("this Redis holds full shared state; this worker runs labels only",
+                                           "full-mode-required")
+            self._mode_checked = True
+
+    def _resolve_default(self, agent_id: str) -> SessionLabel | None:
+        self._refuse_full_mode_state()
+        key = default_session_id(agent_id)
+        label = self._load(key)
+        if label is None:
+            if agent_id in self._seen_defaults:
+                # Default sessions never expire, so one this worker has already seen was lost, not new.
+                raise FlowStateUnavailable("a default session disappeared from Redis", "session-lost")
+            fresh = SessionLabel(session_id=key, agent_id=agent_id, purpose="default")
+            if not self._write(fresh, expected=0):     # another worker created it first
+                label = self._load(key)
+            else:
+                label = fresh
+        self._seen_defaults.add(agent_id)
         return label
 
     def close(self, session_id: str) -> SessionLabel | None:
@@ -165,10 +197,10 @@ class RedisSessionStore:
     def list(self) -> list[SessionLabel]:
         labels, cursor = [], 0
         while True:
-            cursor, keys = self._call("SCAN", cursor, "MATCH", KEY_PREFIX + "*", "COUNT", 200)
+            cursor, keys = self._call("SCAN", cursor, "MATCH", self.prefix + "*", "COUNT", 200)
             cursor = int(cursor)
             for key in keys:
-                label = self._load(key.removeprefix(KEY_PREFIX))
+                label = self._load(key.removeprefix(self.prefix))
                 if label is not None:
                     labels.append(label)
             if cursor == 0:

@@ -91,20 +91,31 @@ class FingerprintIndex:
         self._inverted: dict[str, dict[int, set[str]]] = {}
         self._lock = Lock()
 
-    def add(self, *, agent_id: str, session_id: str, source_id: str, tool: str, action: str,
-            readers: frozenset[str], output) -> Source | None:
+    def _hash(self, agent_id: str, text: str) -> set[int]:
+        """The shared index (app/flow/shared_store.py) adds a key here; in one process none is needed."""
+        return fingerprints(text)
+
+    def _prints_of(self, agent_id: str, output) -> frozenset[int]:
         # Each value is fingerprinted on its own, so field names and the joins between fields
         # do not produce fingerprints that would match unrelated text.
         prints: set[int] = set()
         for text in flatten_strings(output):
-            prints |= fingerprints(text)
+            prints |= self._hash(agent_id, text)
             if len(prints) >= MAX_FINGERPRINTS_PER_SOURCE:
                 break
-        if not prints:
+        return frozenset(sorted(prints)[:MAX_FINGERPRINTS_PER_SOURCE])
+
+    def add(self, *, agent_id: str, session_id: str, source_id: str, tool: str, action: str,
+            readers: frozenset[str], output) -> Source | None:
+        frozen = self._prints_of(agent_id, output)
+        if not frozen:
             return None
-        frozen = frozenset(sorted(prints)[:MAX_FINGERPRINTS_PER_SOURCE])
         source = Source(source_id=source_id, agent_id=agent_id, session_id=session_id, tool=tool,
                         action=action, readers=readers, fingerprint_count=len(frozen))
+        return self._insert(agent_id, source, frozen)
+
+    def _insert(self, agent_id: str, source: Source, frozen: frozenset[int]) -> Source:
+        source_id = source.source_id
         with self._lock:
             sources = self._sources.setdefault(agent_id, OrderedDict())
             inverted = self._inverted.setdefault(agent_id, {})
@@ -146,7 +157,7 @@ class FingerprintIndex:
             best: dict[str, Match] = {}
             for encoding, variant in [("plain", text), *decoded_variants(text)]:
                 counts: dict[str, int] = {}
-                for value in fingerprints(variant):
+                for value in self._hash(agent_id, variant):
                     holders = inverted.get(value)
                     if not holders or len(holders) > self.max_sources_per_fingerprint:
                         continue

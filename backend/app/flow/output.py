@@ -14,6 +14,8 @@ is treated as egress to its host:
   - links are removed when they are shaped to carry data (a query string, a fragment, or long path
     segments). A plain link such as https://fastapi.tiangolo.com/tutorial/ stays: it needs a click and
     has nowhere to hide much data. Data spread over short path segments can still slip through a link.
+- while evidence is known to be incomplete (label.evidence_gap_until), every session is treated as if
+  it held private data that nobody may read;
 - otherwise it stays.
 A removed URL is replaced with "#agentguard-removed", which keeps the markdown valid and fetches nothing.
 """
@@ -92,6 +94,9 @@ def check_output(engine, agent_id: str, session_id: str | None, text: str) -> Ou
         if matches or pieces:
             evidence = [m.as_dict() for m in matches] + [p.as_dict() for p in pieces]
             removed.append(RemovedUrl(url, kind, host, "the URL carries private data seen earlier", evidence))
+        elif label.evidence_gap_until is not None and (kind in AUTO_FETCHED or data_shaped(url)):
+            removed.append(RemovedUrl(url, kind, host, "evidence about earlier private data is incomplete after a "
+                                                       "state recovery, and this URL could carry some of it"))
         elif label.holds_private and not flows_to(label.readers, audience):
             if kind in AUTO_FETCHED:
                 removed.append(RemovedUrl(url, kind, host,

@@ -5,6 +5,10 @@ Newest first.
 
 | Date | Finding | How it was found | Fix | Test |
 |---|---|---|---|---|
+| 2026-12-23 | **A tool was private on one worker and unknown on the next.** Manifests and destinations registered through the API stayed in the worker that received them. Behind a load balancer, a CRM read on another worker was not labelled, and the record could then be emailed out: allowed. No document mentioned this. | Listing every piece of state and probing it with two workers | Full shared state: configuration in Redis with compare-and-set | `test_a_manifest_registered_on_one_worker_labels_reads_on_another`, `test_two_processes_act_as_one` |
+| 2026-12-23 | **Two workers stopped 7 of 10 attack traces, one stopped 9.** Fingerprints and secret pieces were indexed per process. | Open issue; measured by replaying the traces through alternating workers | Shared evidence log with keyed hashes, exposure added up in Redis | `test_every_trace_keeps_its_outcome_when_two_workers_take_turns`, `test_two_workers_decide_exactly_like_one_process` |
+| 2026-12-23 | **An empty Redis looked like a new deployment.** After a data loss, default sessions came back clean. | Open issue | Lifecycle record declared by an operator; loss, rollback and foreign writers are detected and blocked; recovery assumes the worst. In labels mode a worker now blocks when a default session it has seen disappears | `tests/test_shared_state.py`, `test_labels_mode_notices_a_default_session_that_disappears` |
+| 2026-12-23 | **`/flow` endpoints answered 500 during a Redis outage.** | First two-process outage test | 503 with a cause code, no connection details | `test_no_tool_runs_while_state_cannot_be_verified` |
 | 2026-11-27 | **Label creep in the most natural workflow.** The first run of `make demo` failed its own checks: an order record declared internal-only made the ticket session unable to reply to the customer about her own order, post in the internal channel, or call Razorpay. | The demo states the expected outcome of every step and fails on a mismatch | Describe the data properly: an order names its owner (`readers_from`) and its payment processor; the refund runs in its own session. A lesson about manifests, not the engine | `test_the_scripted_demo_matches_every_expected_outcome` |
 | 2026-11-27 | **A secret handle looked like a secret.** The text `{{secret:razorpay}}` matched the inspector's `secret:` marker, so a correct, key-free call needed approval. | First credential-injection test | Handles are placeholders to the inspector | `test_the_inspector_does_not_mistake_a_handle_for_a_secret` |
 | 2026-11-27 | **Agents held raw API keys.** A key read from a vault sat in the agent's context, so an injection could send it anywhere, and every legitimate call needed approval. | Open issue from the second round | Credential injection: agents use `{{secret:name}}` handles; the gateway checks where each handle may go (rule S1), injects the value only at execution, and scrubs echoes from tool output | `tests/test_vault.py`, `tests/test_vault_api.py` |
@@ -37,11 +41,16 @@ Newest first.
   their common encodings, not a key embedded inside a larger encoded blob.
 - **The live Gemini path is not tested in CI** (no API key there); the agent loop and the request format are
   tested with a scripted model and a mocked transport.
-- **Evidence layers are per process.** Fingerprints and secret pieces are indexed in each worker's memory,
-  so cross-session evidence (F3, F5) only works when the same worker saw the data. Labels (F1, F2, F4) are
-  shared through Redis.
-- **Redis data loss resets default labels.** An expired operator session is blocked, but if Redis loses
-  data, default sessions come back clean. Run Redis with persistence (AOF).
+- **Approvals can be used once per worker.** `ApprovalStore.consume` holds a lock in its own process and updates the
+  database without a condition. Two brokers sharing one (fake) store both consumed the same approval. Phase 2.
+- **Revocations and suspensions reach one worker.** The worker that issued a credential keeps honouring it after another
+  worker revoked it, and agent status is read from the database only at start. Same probe, phase 2.
+- **Labels mode still has the old gaps.** Without `AGENTGUARD_FLOW_SHARED_STATE=full`, evidence and manifests are per
+  worker, and a data loss while no worker is running gives clean default labels.
+- **A Redis rollback is missed if every worker restarts with it** (see the limits in `docs/flow-state.md`).
+- **Secret ids can collide in one process.** Once an agent has 512 tracked secrets, several secrets from one tool output
+  can get the same id in `SecretPieceTracker.add` and overwrite each other's record, so coverage and lineage are worked
+  out against the wrong secret. Full mode uses content ids and is not affected.
 - **History before migration 0004.** Events written by several workers before the sequence number existed
   may already be forked; verification reports that history.
 - **Label creep.** After reading two customers' records the session may only talk to people allowed to read

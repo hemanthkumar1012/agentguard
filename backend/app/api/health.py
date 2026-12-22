@@ -1,6 +1,7 @@
 from fastapi import APIRouter, HTTPException
 
 from app.config import settings
+from app.flow.session import FlowStateUnavailable
 from app.services import audit_ledger, flow_engine, persistence
 
 router = APIRouter(prefix="/health", tags=["health"])
@@ -33,6 +34,9 @@ def readiness():
     if hasattr(store, "ping"):
         try:
             checks["flow_labels"] = "ok" if store.ping() else "failed"
+        except FlowStateUnavailable as exc:
+            checks["flow_labels"] = "failed"
+            checks["flow_state"] = exc.code
         except Exception:
             checks["flow_labels"] = "failed"
     else:

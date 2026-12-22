@@ -17,6 +17,10 @@ F4  Untrusted content steering a state change. The session read untrusted conten
     request is a high-impact state change -> human approval. The Rule of Two treats
     "untrusted input + change state" as acceptable; F4 exists because it is not when the
     change is a deletion or a payment.
+F0  Evidence gap. Shared state was lost or adopted, so private data this deployment saw earlier can
+    no longer be recognised -> human approval for every outbound request until that evidence would
+    have expired anyway (app/flow/lifecycle.py). A missing or unverifiable session is also F0, but
+    the engine and the gateway block it before these rules run.
 """
 from __future__ import annotations
 
@@ -118,6 +122,13 @@ def evaluate_flow(*, action: str, manifest: ToolManifest, label: SessionLabel, d
         decision, rule = Decision.REQUIRE_APPROVAL, "F4"
         reason = (f"This session read untrusted content ({_names(label.untrusted_sources)}) and "
                   f"'{action}' is a high-impact change, so a human must approve it.")
+
+    if egress and label.evidence_gap_until is not None:
+        factors.append("flow-evidence-incomplete")
+        if decision == Decision.ALLOW:
+            decision, rule = Decision.REQUIRE_APPROVAL, "F0"
+            reason = ("Evidence about private data seen earlier is incomplete after a state recovery, so a human "
+                      f"must approve outbound requests until {label.evidence_gap_until:%Y-%m-%d %H:%M} UTC.")
 
     if rule:
         factors.append(f"flow-rule-{rule}")

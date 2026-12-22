@@ -1,0 +1,94 @@
+# Upgrade progress
+
+| Phase | State |
+|---|---|
+| 1. Shared state and safe dependency failure | done locally, waiting for review; CI and the Docker build have not run (see below) |
+| 2. Credentials, identity and policy governance | not started |
+| 3. Evaluation and observability | not started |
+| 4. Integration and operator experience | not started |
+
+## Phase 1
+
+Base commit `a20f0c0`. Guide, ownership table, rollout and rollback: [`flow-state.md`](flow-state.md). Reasons:
+[ADR 0008](decisions/0008-full-shared-state.md).
+
+### Requested capability, before and after
+
+| Capability | Before | Now |
+|---|---|---|
+| Shared session labels, atomic updates | existing (`app/flow/redis_store.py`) | reused |
+| Shared fingerprints, pieces, exposure | missing (`fingerprints.py`, `pieces.py` were per process) | `app/flow/shared_store.py` |
+| Shared manifests and destinations | missing and undocumented (`labels.py`) | `app/flow/shared_store.py` |
+| New session told apart from lost state | missing (`RedisSessionStore.resolve` created a clean label) | `app/flow/lifecycle.py` |
+| Block when Redis fails | partial (gateway yes, `/flow` endpoints answered 500) | also 503 with a cause; cause in the audit factors |
+| No raw secrets in shared state | not applicable | `app/flow/keyed_hash.py` |
+| Operator recovery and rollback | missing | `app/flow/state_cli.py` |
+| Approvals, revocations, suspensions across workers | unsafe | **unchanged, phase 2** |
+
+### Measured results
+
+2 CPU cores, CPython 3.13.18, Redis 7.0.15 on the same machine, synthetic data.
+
+| Check | Before | After |
+|---|---|---|
+| Backend tests | 607 passed | 677 passed |
+| Rego tests | 8 of 8 | 8 of 8 |
+| Attack traces stopped, one process | 9 of 10 | 9 of 10 |
+| Attack traces stopped, two workers taking turns | 7 of 10 (labels mode) | 9 of 10 (full mode) |
+| Benign traces interrupted, two workers | 2 of 9 | 2 of 9 |
+| Detector recall / false-positive rate | 1.000 / 0.000 | 1.000 / 0.000 |
+
+The trace set is small (10 attacks, 9 benign), so these are regression checks, not protection rates.
+
+Default mode, five interleaved runs of 1,000 requests each, median of the p50 values: 1 KB 1,155 µs before and 892 µs
+after; 10 KB 4,493 µs before and 5,368 µs after. Single runs varied by more than these differences, so no change can be
+claimed in either direction.
+
+Cost of the modes on the new code, three runs (1,000, 600 and 600 iterations), lowest to highest:
+
+| Mode | 1 KB p50 | 1 KB p95 | 10 KB p50 | 10 KB p95 | Two busy workers |
+|---|---|---|---|---|---|
+| local | 1.2 ms | 1.3-1.5 ms | 4.5-6.1 ms | 6.6-6.8 ms | - |
+| labels | 1.2-1.8 ms | 1.6-2.0 ms | 4.9-6.7 ms | 7.1-8.6 ms | 652-786 requests/s |
+| full | 2.9-3.6 ms | 3.9-5.0 ms | 7.0-9.8 ms | 9.7-11.3 ms | 297-406 requests/s |
+
+A Redis on another host adds its network round trip five or six times per request. Memory: about 120 KB of Redis
+for one agent with 50 records and 20 secrets, plus labels. No request was wrongly reported as unavailable.
+
+**Review rate.** Unchanged in normal operation. After `recover`, every outbound request that would have been allowed
+needs approval until the review window ends (7 days by default), and unknown default sessions cannot send at all.
+
+### Evidence
+
+- Real: two API processes over HTTP with a private Redis that is frozen, killed, restarted, wiped and rolled back. Mock
+  tools write a line when they run; the tests check that no line appears while state cannot be verified.
+- Real: the previous release (`a20f0c0`) writing to the same Redis was detected; its label was kept by `recover`, and it
+  read the labels after a rollback. Run by hand, not part of the test suite.
+- Simulated: Supabase, by a small in-memory class. No real Supabase was used.
+- 14 bugs that change behaviour were planted one at a time; the tests catch all 14. The first round missed two (a race
+  on labels, a stale position after recovery), and tests for them were added.
+
+```bash
+cd backend
+AGENTGUARD_TEST_REDIS_URL=redis://127.0.0.1:6379/15 AGENTGUARD_REQUIRE_REDIS_TESTS=1 python -m pytest -q
+python -m benchmarks.run              # prints only
+python -m benchmarks.shared_state     # needs redis-server; starts its own
+```
+
+### Changes visible outside full mode
+
+- Audit events and decisions during an outage carry one more factor, `flow-state:<cause>`.
+- `/flow` endpoints answer 503 instead of 500 when Redis is unavailable. `/flow/status` has a new field, `shared_state`.
+- Labels mode blocks if a default session that the worker has already seen disappears, and refuses a Redis that is in
+  full mode.
+
+### Not verified
+
+- The GitHub Actions workflow was changed but has not run. The new step installs `redis-server`.
+- The Docker image build: no Docker daemon was available. No dependency or Dockerfile changed.
+- Redis over a network, with TLS, with replicas and failover, or under real load.
+
+### Next
+
+Phase 2. The smallest first step: make approval consumption one conditional database update, so that an approval works
+once in total and not once per worker.

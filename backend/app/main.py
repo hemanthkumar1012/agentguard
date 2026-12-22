@@ -2,7 +2,7 @@ from uuid import uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from starlette.responses import Response
+from starlette.responses import JSONResponse, Response
 
 from app.api.agents import router as agents_router
 from app.api.anomaly import router as anomaly_router
@@ -20,6 +20,7 @@ from app.api.simulator import router as simulator_router
 from app.api.tools import router as tools_router
 from app.api.vault import router as vault_router
 from app.config import settings
+from app.flow.session import FlowStateUnavailable
 from app.rate_limit import RateLimiter
 from app.operator_auth import authenticate, can_access
 
@@ -109,6 +110,12 @@ async def security_boundary(request: Request, call_next):
 
     response: Response = await call_next(request)
     return apply_security_headers(response, request_id)
+
+
+@app.exception_handler(FlowStateUnavailable)
+def flow_state_unavailable(request: Request, exc: FlowStateUnavailable):
+    # Operator endpoints under /flow; the gateway turns the same error into a block with an audit event.
+    return JSONResponse({"detail": "Flow state unavailable", "code": exc.code}, status_code=503)
 
 
 @app.get("/", tags=["health"])
