@@ -69,6 +69,10 @@ class ManifestRegistry:
             self._items[(manifest.tool, manifest.action)] = manifest
         return manifest
 
+    def replace(self, manifests: list[ToolManifest]) -> None:
+        with self._lock:
+            self._items = {(m.tool, m.action): m for m in manifests}
+
     def refresh(self) -> None:
         """Nothing to do in one process; the shared registry (app/flow/shared_store.py) looks for changes."""
 

@@ -15,6 +15,7 @@ from app.api.flow import router as flow_router
 from app.api.gateway import router as gateway_router
 from app.api.health import router as health_router
 from app.api.mcp import router as mcp_router
+from app.api.policies import router as policies_router
 from app.api.security import router as security_router
 from app.api.simulator import router as simulator_router
 from app.api.tools import router as tools_router
@@ -96,6 +97,7 @@ async def security_boundary(request: Request, call_next):
                 )
 
             request.state.operator_role = operator.role
+            request.state.operator_id = operator.operator_id
 
         client_host = request.client.host if request.client else "unknown"
         allowed, retry_after = rate_limiter.allow(f"{client_host}:{request.url.path}")
@@ -139,3 +141,4 @@ app.include_router(approvals_router, prefix="/api/v1")
 app.include_router(delegations_router, prefix="/api/v1")
 app.include_router(flow_router, prefix="/api/v1")
 app.include_router(vault_router, prefix="/api/v1")
+app.include_router(policies_router, prefix="/api/v1")

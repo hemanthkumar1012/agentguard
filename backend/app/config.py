@@ -30,6 +30,8 @@ class Settings(BaseModel):
     flow_evidence_ttl_seconds: int = Field(default_factory=lambda: int(os.getenv("AGENTGUARD_FLOW_EVIDENCE_TTL", "604800")))
     # vault: "memory" (rules and values in this process) or "env" (rules in Supabase, values in AGENTGUARD_SECRET_*)
     secrets_provider: str = os.getenv("AGENTGUARD_SECRETS_PROVIDER", "memory").strip().lower()
+    # "off": manifests and destinations can be edited directly. "required": only through reviewed policy versions
+    policy_governance: str = os.getenv("AGENTGUARD_POLICY_GOVERNANCE", "off").strip().lower()
     # /demo: read-only public replays on synthetic data. Off by default in production; "on" or "off" overrides.
     public_demo_setting: str = os.getenv("AGENTGUARD_PUBLIC_DEMO", "").strip().lower()
     rate_limit_requests: int = Field(default_factory=lambda: int(os.getenv("AGENTGUARD_RATE_LIMIT", "120")), ge=1)

@@ -107,8 +107,14 @@ def list_manifests():
     return {"manifests": [_manifest_dict(m) for m in flow_engine.manifests.list()]}
 
 
+def _require_direct_edits() -> None:
+    if settings.policy_governance == "required":
+        raise HTTPException(status_code=409, detail="Direct edits are off: propose a policy version (POST /policies)")
+
+
 @router.post("/manifests")
 def upsert_manifest(body: ManifestUpsert):
+    _require_direct_edits()
     manifest = flow_engine.manifests.register(ToolManifest(
         tool=body.tool,
         action=body.action,
@@ -128,6 +134,7 @@ def list_destinations():
 
 @router.post("/destinations")
 def upsert_destination(body: DestinationUpsert):
+    _require_direct_edits()
     rule = flow_engine.destinations.register(body.pattern, set(body.audience))
     return {"pattern": rule.pattern, "audience": sorted(rule.audience)}
 

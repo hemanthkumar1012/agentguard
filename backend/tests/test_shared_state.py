@@ -599,3 +599,30 @@ def test_labels_mode_notices_a_default_session_that_disappears(redis_server):
     assert d.send(worker, None).decision == Decision.ALLOW
     redis_server.client().flushall()
     assert_unavailable(d.send(worker, None), "session-lost")
+
+
+# --- policy versions over shared state -------------------------------------------------------------------
+
+def test_a_policy_version_activated_on_one_worker_is_live_on_all(d):
+    from app.policy_versions import MemoryPolicyStore, PolicyConflict, PolicyVersions, fingerprint
+    store = MemoryPolicyStore()                          # stands for the shared database
+    a, b = (PolicyVersions(d.worker().flow, store) for _ in range(2))
+    current = a.live.read()
+    extra = ToolManifest("hr", "lookup", frozenset({C.READS_PRIVATE}), readers=frozenset({"group:hr"}))
+    wanted = type(current)((*current.manifests, extra), current.destinations)
+    versions = [a.propose(wanted, "op_a")["version_id"],
+                a.propose(type(current)(current.manifests[1:], current.destinations), "op_a")["version_id"]]
+    for version in versions:
+        b.decide(version, True, "op_b")
+    results = []
+
+    def go(n):
+        try:
+            results.append((a, b)[n].activate(versions[n], "op_a")["status"])
+        except PolicyConflict:
+            results.append("refused")
+
+    in_threads(2, go)
+    assert sorted(results) == ["live", "refused"]        # both were approved for the same base: one wins
+    assert fingerprint(a.live.read()) == fingerprint(b.live.read())
+    assert a.restore() is None                            # Redis already holds the policy

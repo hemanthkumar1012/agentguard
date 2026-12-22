@@ -5,6 +5,7 @@ filtered PATCH that changes only matching rows, one request at a time, and retur
 about types, constraints or row-level security, so passing here is not proof against a real database.
 """
 from collections import defaultdict
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from threading import Lock, Thread
@@ -71,7 +72,7 @@ class StandIn:
                 for new in body if isinstance(body, list) else [body]:
                     same = next((r for r in rows if keys and all(r[k] == new[k] for k in keys)), None)
                     if same is None:
-                        same = {"id": str(uuid4())}
+                        same = {"id": str(uuid4()), "created_at": datetime.now(timezone.utc).isoformat()}      # column defaults
                         rows.append(same)
                     same.update(new)
                     added.append(dict(same))
@@ -80,6 +81,9 @@ class StandIn:
             if method == "PATCH":
                 for row in found:
                     row.update(body)
+            if "order" in query:
+                column, _, direction = query["order"].partition(".")
+                found = sorted(found, key=lambda r: r[column], reverse=direction.startswith("desc"))
             return [dict(r) for r in found]
 
     @staticmethod

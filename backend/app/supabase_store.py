@@ -159,6 +159,33 @@ class SupabaseStore:
         }).eq("approval_id", approval.approval_id).eq("status", from_status).is_("consumed_at", "null").execute()
         return bool(response.data)
 
+    # Policy versions and their history: rows are only ever added (triggers in migration 0006).
+    def insert_policy_version(self, row: dict[str, Any]) -> None:
+        self.client.table("policy_versions").insert(row).execute()
+
+    _POLICY_COLUMNS = "version_id,config,fingerprint,base_fingerprint,author,note,created_at"
+    _POLICY_EVENT_COLUMNS = "version_id,event,actor,note,created_at"
+
+    def get_policy_version(self, version_id: str) -> dict[str, Any] | None:
+        rows = self.client.table("policy_versions").select(self._POLICY_COLUMNS).eq("version_id", version_id).limit(1).execute().data or []
+        return rows[0] if rows else None
+
+    def list_policy_versions(self) -> list[dict[str, Any]]:
+        """Newest first. For display: Supabase returns at most 1,000 rows by default."""
+        return self.client.table("policy_versions").select(self._POLICY_COLUMNS).order("created_at", desc=True).execute().data or []
+
+    def insert_policy_event(self, row: dict[str, Any]) -> None:
+        self.client.table("policy_events").insert(row).execute()
+
+    def policy_events(self, version_id: str) -> list[dict[str, Any]]:
+        """Everything that happened to one version, oldest first. Decisions about a version use this."""
+        return self.client.table("policy_events").select(self._POLICY_EVENT_COLUMNS).eq("version_id", version_id).order(
+            "created_at", desc=False).execute().data or []
+
+    def recent_policy_events(self) -> list[dict[str, Any]]:
+        """Newest first, for display and to find the last activation."""
+        return self.client.table("policy_events").select(self._POLICY_EVENT_COLUMNS).order("created_at", desc=True).execute().data or []
+
     # Rules for injected secrets. The value is never sent here, only a short fingerprint of it.
     _VAULT_COLUMNS = "name,allowed_destinations,allowed_agents,value_fingerprint,created_at"
 

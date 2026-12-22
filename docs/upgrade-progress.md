@@ -3,7 +3,7 @@
 | Phase | State |
 |---|---|
 | 1. Shared state and safe dependency failure | done, merged in #44 |
-| 2. Credentials, identity and policy governance | started: approvals are single use and end when the policy changes, and suspensions, revocations and vault rules count, on every worker |
+| 2. Credentials, identity and policy governance | started: approvals are single use and end when the policy changes, and suspensions, revocations and vault rules count, on every worker; policy changes can require review |
 | 3. Evaluation and observability | not started |
 | 4. Integration and operator experience | not started |
 
@@ -142,4 +142,16 @@ destinations do not cancel it.
   upgrade (15 minutes at most) must be asked for again.
 - **Rollback:** deploy the previous release. It refuses approvals made by this one, so those must be asked for again too.
 
-Next: immutable policy versions with separate author and reviewer.
+## Phase 2, step 5: policy versions
+
+Propose, review by someone else, activate, roll back. Reasons and limits:
+[ADR 0010](decisions/0010-policy-versions.md). How to use it: `docs/flow-control.md`, section 9.
+
+- **Evidence:** `tests/test_policy_versions.py`, with an in-memory store and with the real Supabase client against a
+  stand-in server; two workers over real Redis activating at the same moment (`tests/test_shared_state.py`).
+- **Pending:** migration `0006_policy_versions.sql`, with its append-only triggers, has not been run on any PostgreSQL.
+- **Default:** `AGENTGUARD_POLICY_GOVERNANCE=off`. Direct edits work as before; `/policies` is new.
+- **Rollout:** apply 0006, then set `required` when two people have their own keys.
+- **Rollback:** set `off`. The live policy and the history stay.
+
+Next: the same role checks in the console as in the API.

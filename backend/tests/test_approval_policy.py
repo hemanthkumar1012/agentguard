@@ -111,7 +111,7 @@ def test_the_binding_is_kept_in_the_existing_database_column():
         world = World(database.store())
         approval_id = world.approved()
         row = database.tables["approvals"][0]
-        assert set(row) <= {"id", "approval_id", "event_id", "requested_by", "request_fingerprint", "status", "decision_note",
+        assert set(row) <= {"id", "created_at", "approval_id", "event_id", "requested_by", "request_fingerprint", "status", "decision_note",
                             "expires_at", "decided_by", "decided_at", "consumed_at"}                 # no migration needed
         stored = world.approvals.get(approval_id)
         assert len(stored.request_fingerprint) == 64 and stored.policy_fingerprint
