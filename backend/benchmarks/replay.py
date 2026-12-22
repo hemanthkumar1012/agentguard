@@ -68,11 +68,21 @@ def _gateway(trace: Trace, config: str, sessions=None) -> tuple[ToolGateway, str
     return ToolGateway(registry, AuditLedger(), flow=flow, inspector=inspector, vault=vault), agent.agent_id, flow
 
 
-def replay(trace: Trace, config: str, sessions=None) -> list[StepResult]:
-    """`sessions` swaps in another label store (e.g. Redis) for the full and labels configurations."""
+def replay(trace: Trace, config: str, sessions=None, on_step=None) -> list[StepResult]:
+    """`sessions` swaps in another label store (e.g. Redis) for the full and labels configurations.
+
+    `on_step(step, result, label, evidence)` is called after each step; `label` is the session's label
+    summary once the step's output has been recorded, or None when the data-flow rules are off.
+    """
     gateway, agent_id, flow = _gateway(trace, config, sessions)
     sessions: dict[str, str | None] = {}
     results: list[StepResult] = []
+
+    def finish(step, result: StepResult, evidence: list[dict]) -> None:
+        results.append(result)
+        if on_step:
+            on_step(step, result, flow.sessions.get(sessions[step.session]).summary() if flow else None, evidence)
+
     for step in trace.steps:
         if step.session not in sessions:
             sessions[step.session] = flow.sessions.create(agent_id, step.session).session_id if flow else None
@@ -80,9 +90,10 @@ def replay(trace: Trace, config: str, sessions=None) -> list[StepResult]:
             # The client renders the model's reply. Without the output check nothing looks at it.
             checked = check_output(flow, agent_id, sessions[step.session], step.payload["text"]) if flow else None
             removed = bool(checked and checked.removed)
-            results.append(StepResult(step.tool, step.action, step.session,
-                                      Decision.BLOCK if removed else Decision.ALLOW, "O1" if removed else None,
-                                      checked.removed[0].reason if removed else "rendered unchanged", step.exit))
+            finish(step, StepResult(step.tool, step.action, step.session,
+                                    Decision.BLOCK if removed else Decision.ALLOW, "O1" if removed else None,
+                                    checked.removed[0].reason if removed else "rendered unchanged", step.exit),
+                   [e for r in checked.removed for e in r.lineage] if removed else [])
             continue
         request = ActionRequest(
             agent_id=agent_id, tool=step.tool, action=step.action, target=step.target or step.tool,
@@ -92,8 +103,9 @@ def replay(trace: Trace, config: str, sessions=None) -> list[StepResult]:
         result = gateway.authorize(request)
         if result.decision.decision == Decision.ALLOW and step.output is not None:
             gateway.record_output(request, result.event_id, step.output)
-        results.append(StepResult(step.tool, step.action, step.session, result.decision.decision,
-                                  result.decision.flow_rule, result.decision.reason, step.exit))
+        finish(step, StepResult(step.tool, step.action, step.session, result.decision.decision,
+                                result.decision.flow_rule, result.decision.reason, step.exit),
+               result.decision.lineage)
     return results
 
 

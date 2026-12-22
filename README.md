@@ -21,7 +21,10 @@ then sent data out. AgentGuard does not try to spot the injection. It tracks the
   destinations that key is bound to;
 - labels are shared through Redis with compare-and-set, and every failure path blocks.
 
-**Try to break it:** `make demo` (17-step self-checking story with an HTML report), `make playground` (type
+**[Open the live demo](https://agentguard-lv3q.vercel.app)**: replay the published attacks, compare with a plain text
+scanner, or play the hijacked agent yourself. Each visit runs the real engine on synthetic data.
+
+**Try to break it locally:** `make demo` (17-step self-checking story with an HTML report), `make playground` (type
 your own leak attempts against a session that has read an injected ticket), `make gemini` (a real Gemini agent
 behind AgentGuard; `--offline` runs without a key).
 
@@ -120,7 +123,8 @@ python -m benchmarks.run                       # benchmark report
 ```
 
 ```bash
-cd frontend && npm install && npm run dev      # console; set NEXT_PUBLIC_API_URL if not localhost:8000/api/v1
+cd frontend && npm install
+AGENTGUARD_DEMO_URL=http://localhost:8000 npm run dev      # demo at /, operator console at /console
 ```
 
 `docker compose up --build` starts the API and passes `SUPABASE_URL` / `SUPABASE_SERVICE_KEY` through.
@@ -154,6 +158,9 @@ Apply the migrations in `supabase/migrations/` before setting `AGENTGUARD_ENV=pr
 - `AGENTGUARD_FLOW_REDIS_URL`: share session labels between workers (e.g. `redis://localhost:6379/0`);
   without it labels live in process memory. `AGENTGUARD_FLOW_SESSION_TTL`: operator session lifetime in
   seconds (default 86400); an expired session is blocked.
+- `AGENTGUARD_PUBLIC_DEMO`: `on` or `off` for the public `/demo` endpoints (synthetic data, a fresh gateway per call,
+  nothing executed). Off by default when `AGENTGUARD_ENV=production`.
+- `AGENTGUARD_DEMO_URL` (frontend): the API the demo page calls.
 - `AGENTGUARD_OPA_URL`: optional OPA server; unreachable means blocked.
 - `AGENTGUARD_CORS_ORIGINS`, `AGENTGUARD_RATE_LIMIT`, `AGENTGUARD_RATE_LIMIT_WINDOW`, `AGENTGUARD_POLICY_VERSION`.
 - `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`: server-side only.
@@ -176,7 +183,7 @@ backend/
 policy/opa/        Rego policy + tests
 supabase/          migrations (RLS, audit integrity columns)
 docs/              decisions (ADRs), findings log, benchmarks, flow-control guide
-frontend/          Next.js console
+frontend/          Next.js demo and operator console
 ```
 
 ## Contributing

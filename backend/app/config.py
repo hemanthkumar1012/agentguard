@@ -22,8 +22,16 @@ class Settings(BaseModel):
     # shared session labels for several workers, e.g. redis://localhost:6379/0; empty = process memory
     flow_redis_url: str | None = os.getenv("AGENTGUARD_FLOW_REDIS_URL") or None
     flow_session_ttl_seconds: int = Field(default_factory=lambda: int(os.getenv("AGENTGUARD_FLOW_SESSION_TTL", "86400")), ge=60)
+    # /demo: read-only public replays on synthetic data. Off by default in production; "on" or "off" overrides.
+    public_demo_setting: str = os.getenv("AGENTGUARD_PUBLIC_DEMO", "").strip().lower()
     rate_limit_requests: int = Field(default_factory=lambda: int(os.getenv("AGENTGUARD_RATE_LIMIT", "120")), ge=1)
     rate_limit_window_seconds: int = Field(default_factory=lambda: int(os.getenv("AGENTGUARD_RATE_LIMIT_WINDOW", "60")), ge=1)
+
+    @property
+    def public_demo(self) -> bool:
+        if self.public_demo_setting:
+            return self.public_demo_setting in {"on", "1", "true"}
+        return self.environment.lower() != "production"
 
     @property
     def cors_origin_list(self) -> list[str]:

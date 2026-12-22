@@ -9,6 +9,7 @@ from app.api.anomaly import router as anomaly_router
 from app.api.approvals import router as approvals_router
 from app.api.control_plane import router as control_plane_router
 from app.api.decisions import router as decisions_router
+from app.api.demo import router as demo_router
 from app.api.delegations import router as delegations_router
 from app.api.flow import router as flow_router
 from app.api.gateway import router as gateway_router
@@ -115,6 +116,8 @@ def root():
     return {"service": settings.app_name, "version": app.version, "environment": settings.environment}
 
 
+if settings.public_demo:
+    app.include_router(demo_router)
 app.include_router(health_router, prefix="/api/v1")
 app.include_router(agents_router, prefix="/api/v1")
 app.include_router(decisions_router, prefix="/api/v1")

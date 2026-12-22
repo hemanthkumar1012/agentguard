@@ -1,22 +1,23 @@
-import type { Metadata } from "next";
-import { Inter } from "next/font/google";
-import "./globals.css";
-
-const inter = Inter({
-  subsets: ["latin"],
-  display: "swap",
-  variable: "--font-sans",
-});
+import type { Metadata, Viewport } from "next";
+import "./base.css";
 
 export const metadata: Metadata = {
-  title: "AgentGuard — Runtime Security Control Plane",
-  description: "Security observability and authorization control plane for AI agents.",
+  metadataBase: new URL("https://agentguard-lv3q.vercel.app"),
+  title: "AgentGuard: pick an attack and watch it get stopped",
+  description: "Replay published AI agent attacks such as EchoLeak against the real AgentGuard engine, then try your own.",
+  openGraph: {
+    title: "AgentGuard: pick an attack and watch it get stopped",
+    description: "Replay published AI agent attacks against the real engine, then try your own.",
+    type: "website",
+  },
 };
+
+export const viewport: Viewport = { width: "device-width", initialScale: 1 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={inter.variable}>
-      <body className={inter.className}>{children}</body>
+    <html lang="en">
+      <body>{children}</body>
     </html>
   );
 }
