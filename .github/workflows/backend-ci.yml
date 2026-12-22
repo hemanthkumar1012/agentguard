@@ -27,6 +27,8 @@ jobs:
 
     env:
       AGENTGUARD_TEST_REDIS_URL: redis://localhost:6379/15
+      # the shared-state tests must fail, not skip, if redis-server is missing
+      AGENTGUARD_REQUIRE_REDIS_TESTS: "1"
 
     steps:
       - name: Checkout
@@ -41,6 +43,14 @@ jobs:
 
       - name: Install package and test dependencies
         run: python -m pip install --upgrade pip && python -m pip install -e ".[test]"
+
+      # tests/conftest.py starts its own server, because it kills, freezes and wipes it. The policy file
+      # stops the package from starting a second one on the port of the service above.
+      - name: Install redis-server for the outage tests
+        run: |
+          printf '#!/bin/sh\nexit 101\n' | sudo tee /usr/sbin/policy-rc.d > /dev/null
+          sudo chmod +x /usr/sbin/policy-rc.d
+          sudo apt-get update -qq && sudo apt-get install -y -qq redis-server
 
       - name: Set up OPA
         uses: open-policy-agent/setup-opa@v2
@@ -57,6 +67,9 @@ jobs:
       # tests/test_attack_replays.py already gates the outcomes; this checks the report generator still runs
       - name: Benchmark report (smoke run)
         run: python -m benchmarks.run --iterations 200 > /dev/null
+
+      - name: Shared-state benchmark (smoke run)
+        run: python -m benchmarks.shared_state --iterations 100
 
       - name: Build production API image
         working-directory: .

@@ -64,6 +64,9 @@ session gets through, and a session that reads two customers' records can no lon
   generator was fixed, now 6 of 6.
 - **Trace replays** of published attacks and ordinary work, gated in CI, with each layer switched on in turn
   so every rule's contribution is visible.
+- **Broken-Redis tests**: two real API processes share a Redis that is frozen, killed, wiped and rolled back to an
+  old snapshot; no tool may run while state cannot be verified. Random work through two workers must give the same
+  decisions as one process.
 - **Concurrency tests**: several audit writers from 9 threads must keep one linear chain; 8 threads tainting
   one session through real Redis must lose nothing (the test fails if the compare-and-set is removed).
 - **Policy parity**: the Rego and Python policies must agree over a grid of requests.
@@ -105,8 +108,10 @@ Why each rule and severity, and what was rejected: [`docs/decisions/`](docs/deci
   production auth, rate limiting, security headers, OPA fail-closed when unreachable.
 - **Rollout:** `AGENTGUARD_FLOW_MODE=monitor` records what the flow rules *would* do without changing
   decisions.
-- **Several workers:** labels in Redis with compare-and-set and expiry that blocks; the audit chain stays
-  linear through a database-enforced sequence number. If the label store fails, requests are blocked, an
+- **Several workers:** labels in Redis with compare-and-set and expiry that blocks; optionally
+  (`AGENTGUARD_FLOW_SHARED_STATE=full`) fingerprints, secret pieces and tool manifests too, with a lifecycle record
+  that tells a new deployment from one that lost its data ([guide](docs/flow-state.md)). The audit chain stays linear
+  through a database-enforced sequence number. If the label store fails, requests are blocked, an
   allow whose taint cannot be recorded is withdrawn, and tool output that cannot be labelled is withheld.
 
 Smaller pieces are deliberately simple: the anomaly module is a z-score on a caller-supplied call rate and
@@ -158,6 +163,10 @@ Apply the migrations in `supabase/migrations/` before setting `AGENTGUARD_ENV=pr
 - `AGENTGUARD_FLOW_REDIS_URL`: share session labels between workers (e.g. `redis://localhost:6379/0`);
   without it labels live in process memory. `AGENTGUARD_FLOW_SESSION_TTL`: operator session lifetime in
   seconds (default 86400); an expired session is blocked.
+- `AGENTGUARD_FLOW_SHARED_STATE`: `labels` (default) or `full`. `full` also needs `AGENTGUARD_FLOW_STATE_KEY` (at
+  least 32 random characters) and one `python -m app.flow.state_cli init`; see [`docs/flow-state.md`](docs/flow-state.md).
+  Optional: `AGENTGUARD_FLOW_EVIDENCE_TTL` (seconds, default 604800), `AGENTGUARD_FLOW_NAMESPACE` (one Redis for several
+  deployments).
 - `AGENTGUARD_PUBLIC_DEMO`: `on` or `off` for the public `/demo` endpoints (synthetic data, a fresh gateway per call,
   nothing executed). Off by default when `AGENTGUARD_ENV=production`.
 - `AGENTGUARD_DEMO_URL` (frontend): the API the demo page calls.
@@ -168,14 +177,15 @@ Apply the migrations in `supabase/migrations/` before setting `AGENTGUARD_ENV=pr
 ## Limitations
 
 Listed with proposed fixes in [`docs/findings-log.md`](docs/findings-log.md#open-issues). The main ones:
-fingerprints and secret pieces are indexed per worker; if Redis loses data, default labels come back clean;
-vault values live in process memory (production should use a KMS).
+without `AGENTGUARD_FLOW_SHARED_STATE=full`, fingerprints, secret pieces and tool manifests are per worker, and default
+labels can come back clean if Redis loses data; in every mode, approvals, credential revocations and agent suspensions
+are not yet safe across workers; vault values live in process memory (production should use a KMS).
 
 ## Repository layout
 
 ```text
 backend/
-  app/flow/        labels, session stores (memory, Redis), fingerprints, secret pieces, output check, rules
+  app/flow/        labels, session stores (memory, Redis), shared state and its operator command, fingerprints, secret pieces, output check, rules
   app/             gateway, policy, inspector, credentials, approvals, audit, API
   benchmarks/      attack/benign traces, labelled corpus, latency, report generator
   examples/        self-checking demo, attack playground, Gemini agent, HTML report

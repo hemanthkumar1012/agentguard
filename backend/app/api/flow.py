@@ -74,6 +74,7 @@ def _manifest_dict(m: ToolManifest) -> dict:
 @router.get("/status")
 def status():
     return {"mode": flow_engine.mode, "label_store": type(flow_engine.sessions).__name__,
+            "shared_state": "full" if hasattr(flow_engine.sessions, "state") else "labels" if hasattr(flow_engine.sessions, "ping") else "none",
             "sessions": len(flow_engine.sessions.list()),
             "manifests": len(flow_engine.manifests.list()), "destinations": len(flow_engine.destinations.rules)}
 

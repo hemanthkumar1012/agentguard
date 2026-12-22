@@ -91,6 +91,7 @@ class FlowEngine:
 
     def destination_list(self, request: ActionRequest) -> list[str]:
         """Where this request sends data, per its tool manifest (payload field) or its target."""
+        self.manifests.refresh()
         return self._destinations_of(request, self.manifests.resolve(request.tool, request.action))
 
     def context(self, request: ActionRequest) -> FlowContext | None:

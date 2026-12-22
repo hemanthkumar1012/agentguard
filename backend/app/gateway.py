@@ -61,16 +61,17 @@ class ToolGateway:
         elif request.action not in agent.permissions:
             response = self._blocked(request, "Agent does not have permission for this action.")
         elif self.flow is not None and (session_state := self._session_state(request)) != "valid":
-            if session_state == "unavailable":
+            if isinstance(session_state, FlowStateUnavailable):
                 response = self._blocked(request, FLOW_STATE_UNAVAILABLE_REASON)
-                factors = ["flow-state-unavailable"]
+                factors = self._unavailable_factors(session_state)
             else:
                 response = self._blocked(request, "Session does not exist, is closed, or belongs to another agent.")
             flow_rule = "F0"
         elif self.vault is not None and (secret_problem := self._secret_problem(request)) is not None:
             response = self._blocked(request, secret_problem)
-            factors = ["secret-handle-misuse"]
-            flow_rule = "S1"
+            unavailable = secret_problem == FLOW_STATE_UNAVAILABLE_REASON
+            factors = ["flow-state-unavailable" if unavailable else "secret-handle-misuse"]
+            flow_rule = "F0" if unavailable else "S1"
         elif request.tool and self.credentials and (not request.credential_id or not request.credential_token):
             response = self._blocked(request, "Tool execution requires a scoped credential and token.")
         elif request.tool and self.credentials and not self.credentials.validate(
@@ -86,9 +87,9 @@ class ToolGateway:
             if self.flow is not None and response.decision != Decision.BLOCK:
                 try:
                     verdict = self.flow.check(request)
-                except FlowStateUnavailable:
+                except FlowStateUnavailable as exc:
                     verdict = FlowVerdict(decision=Decision.BLOCK, rule="F0", reason=FLOW_STATE_UNAVAILABLE_REASON,
-                                          factors=["flow-state-unavailable"])
+                                          factors=self._unavailable_factors(exc))
                 factors = factors + verdict.factors
                 lineage = verdict.lineage
                 findings = findings + [f"lineage:{item['source_event_id']}" for item in lineage]
@@ -142,11 +143,11 @@ class ToolGateway:
         if response.decision == Decision.ALLOW and self.flow is not None:
             try:
                 self.flow.on_allowed(request, event.event_id)
-            except FlowStateUnavailable:
+            except FlowStateUnavailable as exc:
                 # The taint could not be recorded. Letting the call through would leave the label clean
                 # while the agent receives the data, so the allow is withdrawn.
                 response = self._blocked(request, FLOW_STATE_UNAVAILABLE_REASON).model_copy(
-                    update={"risk_factors": [*factors, "flow-state-unavailable"], "flow_rule": "F0",
+                    update={"risk_factors": [*factors, *self._unavailable_factors(exc)], "flow_rule": "F0",
                             "session_id": request.session_id})
                 event = self.audit.append(
                     agent_id=request.agent_id, action=request.action, target=request.target,
@@ -157,17 +158,25 @@ class ToolGateway:
                 )
         return GatewayResult(decision=response, event_id=event.event_id)
 
-    def _session_state(self, request: ActionRequest) -> str:
+    @staticmethod
+    def _unavailable_factors(exc: FlowStateUnavailable) -> list[str]:
+        """The cause as a fixed word, for whoever reads the audit trail during an outage."""
+        return ["flow-state-unavailable", f"flow-state:{exc.code}"]
+
+    def _session_state(self, request: ActionRequest) -> str | FlowStateUnavailable:
         try:
             return "valid" if self.flow.session_valid(request) else "invalid"
-        except FlowStateUnavailable:
-            return "unavailable"
+        except FlowStateUnavailable as exc:
+            return exc
 
     def _secret_problem(self, request: ActionRequest) -> str | None:
         extra = [request.content or "", request.target]
         if not (handles_in(request.execution_payload) or handles_in(extra)):
             return None
-        destinations = self.flow.destination_list(request) if self.flow is not None else [request.target]
+        try:
+            destinations = self.flow.destination_list(request) if self.flow is not None else [request.target]
+        except FlowStateUnavailable:
+            return FLOW_STATE_UNAVAILABLE_REASON
         return self.vault.check(request.agent_id, request.execution_payload, extra, destinations)
 
     def prepare_execution(self, request: ActionRequest) -> dict:

@@ -1,6 +1,6 @@
 # Data-flow control: how to use it
 
-Design reasoning is in `docs/decisions/0001`–`0004`; measurements are in `docs/benchmarks.md`.
+Design reasoning is in `docs/decisions/`; measurements are in `docs/benchmarks.md`.
 This page covers setup.
 
 ## 1. Describe your tools (once, as an operator)
@@ -74,7 +74,9 @@ means: do not render.
 ## 6. Several workers
 
 Set `AGENTGUARD_FLOW_REDIS_URL=redis://host:6379/0` so all workers share labels, and run Redis with
-persistence (AOF). Operator sessions expire after `AGENTGUARD_FLOW_SESSION_TTL` seconds without writes and
+persistence (AOF). This alone is not enough for several workers: fingerprints, secret pieces, and the manifests and
+destinations from steps 1 and 2 stay in the worker that received them. Turn on full shared state for that
+([`flow-state.md`](flow-state.md)). Operator sessions expire after `AGENTGUARD_FLOW_SESSION_TTL` seconds without writes and
 are then blocked. `GET /health/ready` reports `flow_labels: ok | failed | process_memory`.
 Apply `supabase/migrations/0004_audit_chain_sequence.sql` so several workers keep one audit chain.
 

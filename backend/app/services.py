@@ -1,6 +1,6 @@
 from app.audit import AuditLedger
 from app.approvals import ApprovalStore
-from app.config import settings
+from app.config import settings, shared_state
 from app.credentials import CredentialBroker
 from app.flow.engine import FlowEngine
 from app.gateway import ToolGateway
@@ -16,15 +16,28 @@ agent_registry = AgentRegistry(store=persistence)
 audit_ledger = AuditLedger(store=persistence)
 credential_broker = CredentialBroker(store=persistence)
 approval_store = ApprovalStore(store=persistence)
-def _session_store():
-    # Several workers or restarts need shared labels; otherwise a second worker sees a clean label.
-    if settings.flow_redis_url:
+
+
+def build_flow_engine(config=settings) -> FlowEngine:
+    """Which flow state is shared. A half-configured full mode stops the start; it never falls back."""
+    if config.flow_shared_state not in {"labels", "full"}:
+        raise ValueError("AGENTGUARD_FLOW_SHARED_STATE must be 'labels' or 'full'")
+    if config.flow_shared_state == "full":
+        from app.flow.shared_store import shared_engine
+        return shared_engine(shared_state(config), mode=config.flow_mode,
+                             session_ttl_seconds=config.flow_session_ttl_seconds,
+                             evidence_ttl_seconds=config.flow_evidence_ttl_seconds)
+    if config.flow_redis_url:
+        # Several workers or restarts need shared labels; otherwise a second worker sees a clean label.
+        from app.flow.lifecycle import key_base
         from app.flow.redis_store import RedisSessionStore
-        return RedisSessionStore.from_url(settings.flow_redis_url, ttl_seconds=settings.flow_session_ttl_seconds)
-    return None
+        return FlowEngine(mode=config.flow_mode, sessions=RedisSessionStore.from_url(
+            config.flow_redis_url, ttl_seconds=config.flow_session_ttl_seconds,
+            prefix=f"{key_base(config.flow_namespace)}:session:"))
+    return FlowEngine(mode=config.flow_mode)
 
 
-flow_engine = FlowEngine(mode=settings.flow_mode, sessions=_session_store())
+flow_engine = build_flow_engine()
 secret_vault = SecretVault()
 tool_gateway = ToolGateway(agent_registry, audit_ledger, credential_broker, approval_store, flow=flow_engine,
                            vault=secret_vault)

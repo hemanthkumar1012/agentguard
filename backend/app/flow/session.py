@@ -27,7 +27,15 @@ MAX_SOURCES_PER_LABEL = 100
 
 
 class FlowStateUnavailable(Exception):
-    """The label store could not be read or written. Callers must fail closed."""
+    """Flow state could not be read, written or trusted. Callers must fail closed.
+
+    `code` is a short fixed word for the audit trail ("timeout", "session-lost", ...); it never carries
+    connection details or stored values.
+    """
+
+    def __init__(self, message: str = "", code: str = "unavailable") -> None:
+        super().__init__(message)
+        self.code = code
 
 
 @dataclass(frozen=True)
@@ -55,6 +63,9 @@ class SessionLabel:
     private_sources: list[LabelSource] = field(default_factory=list)
     closed: bool = False
     version: int = 0          # bumped on every write; the Redis store uses it for compare-and-set
+    # Set while evidence about this deployment's earlier private data is known to be missing (see
+    # app/flow/lifecycle.py). Comes from the lifecycle record on every read, never stored in the label.
+    evidence_gap_until: datetime | None = None
 
     @property
     def untrusted(self) -> bool:

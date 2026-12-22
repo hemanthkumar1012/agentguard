@@ -48,14 +48,24 @@ _MIX = np.uint64(0x9E3779B97F4A7C15)
 _POWERS = np.array([1_000_003 ** (Q - 1 - j) % (1 << 64) for j in range(Q)], dtype=np.uint64)
 
 
-def qgrams(text: str) -> set[int]:
+def _piece_values(text: str) -> np.ndarray:
     normalised = normalise(text)
     if len(normalised) < Q:
-        return set()
+        return np.empty(0, dtype=np.uint64)
     codes = np.frombuffer(normalised.encode("utf-32-le"), dtype=np.uint32).astype(np.uint64)
     with np.errstate(over="ignore"):
-        hashed = ((sliding_window_view(codes, Q) @ _POWERS) ^ _KEY) * _MIX
-    return set(np.unique(hashed).tolist())
+        return sliding_window_view(codes, Q) @ _POWERS
+
+
+def qgrams(text: str) -> set[int]:
+    with np.errstate(over="ignore"):
+        return set(np.unique((_piece_values(text) ^ _KEY) * _MIX).tolist())
+
+
+def unkeyed_qgrams(text: str) -> set[int]:
+    """Pieces without the per-process key, so several workers agree on them. These can be reversed by
+    trying every piece: only ever pass them to a keyed hash (app/flow/keyed_hash.py)."""
+    return set(np.unique(_piece_values(text)).tolist())
 
 
 def destination_key(destination: str) -> str:
@@ -109,7 +119,7 @@ class SecretPieceTracker:
         length = len(normalise(value))
         if not MIN_SECRET_LENGTH <= length <= MAX_SECRET_LENGTH:
             return False
-        grams = frozenset(qgrams(value))
+        grams = frozenset(self._hash(agent_id, value))
         with self._lock:
             secrets = self._secrets.setdefault(agent_id, {})
             by_gram = self._by_gram.setdefault(agent_id, {})
@@ -133,13 +143,21 @@ class SecretPieceTracker:
         """Records the pieces in `text` as sent to each destination; returns secrets now mostly exposed there."""
         if not self.has_secrets(agent_id):
             return []     # nothing tracked for this agent: skip hashing the request entirely
-        sent: set[int] = set(qgrams(text))
-        for _, decoded in decoded_variants(text):
-            sent |= qgrams(decoded)
+        sent = self._sent_pieces(agent_id, text)
         matches: list[PieceMatch] = []
         for destination in destinations:
             matches += self._record(agent_id, destination_key(destination), sent)
         return sorted(matches, key=lambda m: m.coverage, reverse=True)
+
+    def _hash(self, agent_id: str, text: str) -> set[int]:
+        """The shared tracker (app/flow/shared_store.py) uses a deployment key instead."""
+        return qgrams(text)
+
+    def _sent_pieces(self, agent_id: str, text: str) -> set[int]:
+        sent = set(self._hash(agent_id, text))
+        for _, decoded in decoded_variants(text):
+            sent |= self._hash(agent_id, decoded)
+        return sent
 
     def _record(self, agent_id: str, key: str, sent: set[int]) -> list[PieceMatch]:
         now = datetime.now(timezone.utc)

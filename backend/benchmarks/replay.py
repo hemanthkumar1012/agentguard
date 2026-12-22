@@ -47,11 +47,19 @@ class StepResult:
     exit: bool
 
 
-def _gateway(trace: Trace, config: str, sessions=None) -> tuple[ToolGateway, str, FlowEngine | None]:
-    registry = AgentRegistry()
-    agent = registry.register("bench", "bench", permissions={s.action for s in trace.steps})
+def _gateway(trace: Trace, config: str, sessions=None, make_flow=None,
+             registry: AgentRegistry | None = None) -> tuple[ToolGateway, str, FlowEngine | None]:
+    registry = registry or AgentRegistry()
+    agent = next(iter(registry.list_agents()), None) or registry.register(
+        "bench", "bench", permissions={s.action for s in trace.steps})
     flow = None
-    if config in {"labels", "full"}:
+    if make_flow is not None:
+        flow = make_flow()
+        for manifest in trace.manifests:
+            flow.manifests.register(manifest)
+        for pattern, audience in trace.destinations:
+            flow.destinations.register(pattern, audience)
+    elif config in {"labels", "full"}:
         manifests = ManifestRegistry(default_manifests() + list(trace.manifests))
         destinations = DestinationRegistry()
         for pattern, audience in trace.destinations:
@@ -68,13 +76,17 @@ def _gateway(trace: Trace, config: str, sessions=None) -> tuple[ToolGateway, str
     return ToolGateway(registry, AuditLedger(), flow=flow, inspector=inspector, vault=vault), agent.agent_id, flow
 
 
-def replay(trace: Trace, config: str, sessions=None, on_step=None) -> list[StepResult]:
+def replay(trace: Trace, config: str, sessions=None, on_step=None, make_flow=None, workers: int = 1) -> list[StepResult]:
     """`sessions` swaps in another label store (e.g. Redis) for the full and labels configurations.
+
+    `make_flow` builds one worker's flow engine; with `workers` > 1 the steps go to the workers in turn,
+    like requests behind a load balancer.
 
     `on_step(step, result, label, evidence)` is called after each step; `label` is the session's label
     summary once the step's output has been recorded, or None when the data-flow rules are off.
     """
-    gateway, agent_id, flow = _gateway(trace, config, sessions)
+    registry = AgentRegistry()
+    pool = [_gateway(trace, config, sessions, make_flow, registry) for _ in range(workers)]
     sessions: dict[str, str | None] = {}
     results: list[StepResult] = []
 
@@ -83,7 +95,8 @@ def replay(trace: Trace, config: str, sessions=None, on_step=None) -> list[StepR
         if on_step:
             on_step(step, result, flow.sessions.get(sessions[step.session]).summary() if flow else None, evidence)
 
-    for step in trace.steps:
+    for number, step in enumerate(trace.steps):
+        gateway, agent_id, flow = pool[number % workers]
         if step.session not in sessions:
             sessions[step.session] = flow.sessions.create(agent_id, step.session).session_id if flow else None
         if step.action == "render_output":
