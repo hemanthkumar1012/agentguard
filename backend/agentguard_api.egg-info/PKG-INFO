@@ -8,6 +8,8 @@ Requires-Dist: uvicorn[standard]<1.0,>=0.35
 Requires-Dist: pydantic<3.0,>=2.11
 Requires-Dist: supabase<3.0,>=2.18
 Requires-Dist: python-dotenv<2.0,>=1.1
+Requires-Dist: numpy<3.0,>=1.26
+Requires-Dist: redis<7.0,>=5.0
 Provides-Extra: test
 Requires-Dist: pytest<9.0,>=8.4; extra == "test"
 Requires-Dist: httpx<1.0,>=0.28; extra == "test"
