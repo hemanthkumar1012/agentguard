@@ -27,14 +27,13 @@ separated by `AGENTGUARD_FLOW_NAMESPACE` (its own keys, hashes and lifecycle rec
 | Lifecycle record | Redis (full) | permanent | deployment | checked inside every script | key id only | block |
 | Vault values | process | until restart | deployment | process lock | **plaintext secrets**, never written to Redis | block (S1). A revocation reaches only the worker that got it |
 | Approvals | process, or Supabase (needed for several workers) | 15 minutes | request fingerprint | one conditional update | note text | block. Without Supabase, an approval is known only to the worker that created it |
-| Scoped credentials | process, or Supabase | 5 minutes by default | agent + tool + action | single row | token hash | block. A revocation on another worker is missed by the worker that issued it |
-| Agent identity, delegations | process, or Supabase read at start | permanent | deployment | single row | low | block. A suspension on another worker is missed until restart |
+| Scoped credentials | process, or Supabase (needed for several workers) | 5 minutes by default | agent + tool + action | single row, read for every call | token hash | the request fails |
+| Agent identity, delegations | process, or Supabase (needed for several workers) | permanent | deployment | single row, read for every decision | low | the request fails |
 | Audit chain | process, or Supabase | permanent | deployment | unique sequence number | findings by type, not value | the request fails |
 | Rate limits | process | 1 minute | client address + path | process lock | addresses | each worker counts alone |
 
-The rows for the vault, credentials and agent identity are **not** fixed yet. Until
-they are (phase 2), full mode makes the data-flow rules correct across workers, but the API as a whole should
-still run as one instance wherever revocations or suspensions matter.
+Several workers therefore need both full mode and Supabase. Two rows are still per worker: **vault values**, so
+register and revoke a secret on every worker or keep one instance if you use the vault, and **rate limits**.
 
 ## What full mode decides
 

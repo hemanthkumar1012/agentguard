@@ -136,10 +136,12 @@ After deployment:
 
 ## 6. Important scaling boundary
 
-Deploy the API as a single instance. The audit chain (migration 0004) and, with `AGENTGUARD_FLOW_SHARED_STATE=full`, the data-flow rules are safe with several workers. So are approvals when Supabase is configured. These are not yet:
+Deploy the API as a single instance unless both Supabase and `AGENTGUARD_FLOW_SHARED_STATE=full` are configured. With both, the audit chain, data-flow rules, approvals, credentials, agent status and delegations are shared by all workers. Still held by each worker:
 
-- credential revocations and agent suspensions: other workers may keep honouring the old state;
-- vault values and rate limits: held by each worker.
+- vault values, including their revocation: keep one instance if you use the vault;
+- rate limits: each worker counts alone.
+
+This has been tested with the real Supabase client against a stand-in server, not yet against a real Supabase project. Test it on staging before adding workers.
 
 [`docs/flow-state.md`](docs/flow-state.md) lists every piece of state, how it fails, and the drain, upgrade and rollback steps.
 

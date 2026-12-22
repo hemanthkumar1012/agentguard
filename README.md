@@ -178,8 +178,8 @@ Apply the migrations in `supabase/migrations/` before setting `AGENTGUARD_ENV=pr
 
 Listed with proposed fixes in [`docs/findings-log.md`](docs/findings-log.md#open-issues). The main ones:
 without `AGENTGUARD_FLOW_SHARED_STATE=full`, fingerprints, secret pieces and tool manifests are per worker, and default
-labels can come back clean if Redis loses data; in every mode, credential revocations and agent suspensions do not
-yet reach other workers; vault values live in process memory (production should use a KMS).
+labels can come back clean if Redis loses data; without Supabase, agents, credentials and approvals are per worker;
+vault values and their revocation live in each process's memory (production should use a KMS).
 
 ## Repository layout
 

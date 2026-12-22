@@ -44,9 +44,9 @@ class CredentialBroker:
             token=token_urlsafe(32),
             expires_at=datetime.now(timezone.utc) + timedelta(seconds=ttl),
         )
-        self._credentials[credential.credential_id] = credential
-
-        if self.store is not None:
+        if self.store is None:
+            self._credentials[credential.credential_id] = credential
+        else:
             self.store.insert_credential(
                 credential_id=credential.credential_id,
                 agent_id=credential.agent_id,
@@ -66,13 +66,13 @@ class CredentialBroker:
         required_scope: str,
         token: str | None = None,
     ) -> bool:
-        credential = self._credentials.get(credential_id)
-        if credential is not None:
-            return self._matches(credential, agent_id, tool, required_scope, token)
-
-        if self.store is None or token is None:
+        if self.store is None:
+            credential = self._credentials.get(credential_id)
+            return credential is not None and self._matches(credential, agent_id, tool, required_scope, token)
+        if token is None:
             return False
 
+        # Read every time, also by the worker that issued it: any worker may have revoked it since.
         row = self.store.get_credential(credential_id)
         if row is None:
             return False
@@ -104,10 +104,9 @@ class CredentialBroker:
         return required_scope in credential.scopes
 
     def revoke(self, credential_id: str) -> bool:
-        removed = self._credentials.pop(credential_id, None) is not None
         if self.store is not None:
-            removed = self.store.revoke_credential(credential_id) or removed
-        return removed
+            return self.store.revoke_credential(credential_id)
+        return self._credentials.pop(credential_id, None) is not None
 
     def list_metadata(self) -> list[dict]:
         if self.store is not None and hasattr(self.store, "list_credentials"):
