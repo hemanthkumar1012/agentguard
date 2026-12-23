@@ -167,7 +167,10 @@ and records the operator id. Reviewers and admins can approve or deny in the con
 
 ## Phase 2: what is still open
 
-- Migrations 0005 and 0006, and all Supabase code of this phase, have not met a real PostgreSQL or Supabase.
+- Migrations 0004 to 0006 were applied to the real Supabase project (PostgreSQL 17) on 2026-12-23, after the steps above
+  were written. Checked there, in a transaction that was rolled back: a repeated `seq`, an edited audit event, an edited
+  policy version and a vault rule without destinations are all refused. The API starts and reports ready on it.
+- The API's own reads and writes under several workers have still only been tested against the stand-in server.
 - No managed KMS and no single sign-on.
 - There is no tenant field: one deployment serves one tenant (`docs/flow-state.md`).
 - Policy versions have an API but no console view (phase 4).
