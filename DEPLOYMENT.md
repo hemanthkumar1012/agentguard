@@ -57,7 +57,7 @@ agentguard-console  → Next.js/Docker → agentguard-api
 Render automatically wires:
 
 - `AGENTGUARD_BACKEND_URL` from the API service's `RENDER_EXTERNAL_URL`.
-- `AGENTGUARD_API_KEY` into the frontend from the API service, without copying the secret into Git.
+- `AGENTGUARD_CONSOLE_SECRET`, a random value that encrypts console sessions. The console does not get an API key.
 - `AGENTGUARD_CORS_ORIGINS` from the frontend service's `RENDER_EXTERNAL_URL`.
 
 The Blueprint generates the API key once when the service is first created. Existing values are preserved on later syncs.
@@ -97,12 +97,22 @@ Vercel can still host the control plane separately if desired. Set the project R
 
 ```text
 AGENTGUARD_BACKEND_URL=https://<your-api-domain>
-AGENTGUARD_API_KEY=<the-same-api-key-used-by-the-api>
+AGENTGUARD_CONSOLE_SECRET=<a-long-random-value>
 ```
 
-Do **not** use `NEXT_PUBLIC_AGENTGUARD_API_KEY`. The browser must never receive the API credential.
+Do not prefix either with `NEXT_PUBLIC_`.
 
-The dashboard calls `/api/control-plane/snapshot`; the Next.js server route forwards that request to the protected API and injects the API key server-side.
+### Signing in to the console
+
+Each operator signs in at `/console` with their own key from `AGENTGUARD_OPERATORS` (or `AGENTGUARD_API_KEY`, which is an
+admin). The console sends every request with that key, so the API applies that person's role and records their operator
+id. The key is kept in an encrypted cookie that page scripts cannot read; it ends after 8 hours, on sign-out, or when the
+API no longer accepts the key. The console needs HTTPS (or `localhost`).
+
+**Upgrading:** earlier versions put a shared admin key behind the console and had no sign-in, so anyone who could open
+`/console` saw agents, audit events and approvals. If such a console was reachable from the internet, treat that data as
+seen and update now. A console that still has `AGENTGUARD_API_KEY` keeps working: the value then only encrypts sessions.
+Set `AGENTGUARD_CONSOLE_SECRET` and remove the key when convenient.
 
 ### The public demo
 
@@ -118,7 +128,7 @@ data, need no key and are off when `AGENTGUARD_ENV=production` unless `AGENTGUAR
 
 ## 4. CORS and browser access
 
-The dashboard uses a server-side proxy, so the API credential is not exposed to browser JavaScript. Keep `AGENTGUARD_CORS_ORIGINS` restricted to the frontend origin that needs direct API access.
+The console calls the API from its own server, so operator keys are not exposed to browser JavaScript. Keep `AGENTGUARD_CORS_ORIGINS` restricted to the frontend origin that needs direct API access.
 
 The Render Blueprint automatically sets it to the exact frontend `onrender.com` URL. For a separate Vercel deployment, replace it with the exact HTTPS Vercel origin.
 
@@ -130,13 +140,13 @@ After deployment:
 
 1. Open the API `/api/v1/health` and confirm HTTP 200.
 2. Open the API `/api/v1/health/ready` and confirm `status=ready` and all production checks are `ok`.
-3. Open the frontend and confirm `API connected` is displayed.
+3. Open `/console`, confirm it asks for a key, sign in, and confirm `API connected` is displayed.
 4. Execute an authorized tool request and confirm it appears in the forensic stream.
 5. Verify an unauthorized request returns `401` or `403` as appropriate.
 6. Verify an invalid credential cannot execute a tool.
 7. Verify approval is bound to the exact request and cannot be replayed.
 8. Verify audit integrity remains valid after a restart.
-9. Confirm the frontend deployment does not contain `AGENTGUARD_API_KEY` in client-side JavaScript.
+9. Sign in with a viewer key and confirm that approvals show no Approve and Deny buttons.
 
 ## 6. Important scaling boundary
 
@@ -170,7 +180,7 @@ The frontend Dockerfile can be tested similarly from `frontend/`:
 docker build -t agentguard-console ./frontend
 docker run --rm -p 3000:3000 \
   -e AGENTGUARD_BACKEND_URL=https://<api-domain> \
-  -e AGENTGUARD_API_KEY=<api-key> \
+  -e AGENTGUARD_CONSOLE_SECRET=<random-value> \
   agentguard-console
 ```
 

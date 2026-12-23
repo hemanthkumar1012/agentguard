@@ -50,8 +50,5 @@ services:
           name: agentguard-api
           type: web
           envVarKey: RENDER_EXTERNAL_URL
-      - key: AGENTGUARD_API_KEY
-        fromService:
-          name: agentguard-api
-          type: web
-          envVarKey: AGENTGUARD_API_KEY
+      - key: AGENTGUARD_CONSOLE_SECRET
+        generateValue: true

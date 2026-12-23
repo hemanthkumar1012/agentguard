@@ -160,7 +160,9 @@ Apply the migrations in `supabase/migrations/` before setting `AGENTGUARD_ENV=pr
 ## Configuration
 
 - `AGENTGUARD_ENV`: `production` turns on fail-closed authentication.
-- `AGENTGUARD_API_KEY` / `AGENTGUARD_OPERATORS` (`key:admin|reviewer|viewer,…`): operator credentials.
+- `AGENTGUARD_API_KEY` / `AGENTGUARD_OPERATORS` (`key:admin|reviewer|viewer,…`): operator credentials. Each person signs in
+  to the console with their own.
+- Console: `AGENTGUARD_BACKEND_URL` and `AGENTGUARD_CONSOLE_SECRET` ([sign-in](DEPLOYMENT.md#signing-in-to-the-console)).
   Flow sessions, manifests and destinations need `admin`.
 - `AGENTGUARD_FLOW_MODE`: `enforce` (default), `monitor` or `off`.
 - `AGENTGUARD_FLOW_REDIS_URL`: share session labels between workers (e.g. `redis://localhost:6379/0`);

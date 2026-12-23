@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { 
   LayoutDashboard, Users, Activity, CheckCircle2, 
   ShieldAlert, Key, Network, Target, ShieldCheck, 
-  AlertTriangle, XCircle, RefreshCw 
+  AlertTriangle, XCircle, RefreshCw, LogOut
 } from "lucide-react";
 import { CommandMenu } from "../../components/CommandMenu";
 
@@ -19,6 +19,7 @@ type Snapshot = {
   risk: { average: number; maximum: number; high_risk_events: number };
   recent_events: Event[];
 };
+type Session = { signed_in: boolean; configured: boolean; role?: string; operator_id?: string | null };
 type View = "overview" | "agents" | "events" | "approvals" | "policies" | "credentials" | "mcp" | "simulator";
 
 const fallback: Snapshot = { agents: { total: 0, active: 0, suspended: 0, revoked: 0 }, decisions: { total: 0, allow: 0, require_approval: 0, block: 0 }, risk: { average: 0, maximum: 0, high_risk_events: 0 }, recent_events: [] };
@@ -37,13 +38,62 @@ function decisionClass(decision: string) { return decision === "block" ? "danger
 function formatDate(value?: string) { return value ? new Date(value).toLocaleString() : "—"; }
 
 export default function Home() {
+  const [session, setSession] = useState<Session | null>(null);
+  const load = useCallback(async () => {
+    try { setSession(await (await fetch("/api/session", { cache: "no-store" })).json()); }
+    catch { setSession({ signed_in: false, configured: false }); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  if (!session) return <main />;
+  if (!session.configured) return <main><section className="content"><Offline /></section></main>;
+  if (!session.signed_in) return <SignIn onDone={load} />;
+  return <Console session={session} onSignedOut={load} />;
+}
+
+function Offline() {
+  return <div className="offline"><b>No AgentGuard API is connected.</b><span>This console shows data from your own running API. Set <code>AGENTGUARD_BACKEND_URL</code> and <code>AGENTGUARD_CONSOLE_SECRET</code> to connect it. To see AgentGuard at work without any setup, <a href="/">open the demo</a>.</span></div>;
+}
+
+function SignIn({ onDone }: { onDone: () => void }) {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    setBusy(true); setError("");
+    try {
+      const res = await fetch("/api/session", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: new FormData(form).get("key") }) });
+      if (res.ok) { setBusy(false); onDone(); return; }
+      setError((await res.json()).detail ?? "Sign-in failed");
+    } catch { setError("The console did not answer. Try again."); }
+    form.reset(); setBusy(false);
+  }
+
+  return (
+    <main className="signin">
+      <form className="panel" onSubmit={submit}>
+        <h1>Sign in to the console</h1>
+        <p className="hint">Use your own operator key. What you can see and do here follows its role.</p>
+        <label htmlFor="key">Operator key</label>
+        <input id="key" name="key" type="password" autoComplete="current-password" required maxLength={512} autoFocus aria-describedby="signin-error" />
+        <p id="signin-error" role="alert" className="signin-error">{error}</p>
+        <button type="submit" disabled={busy}>{busy ? "Checking…" : "Sign in"}</button>
+        <a href="/">Open the public demo instead</a>
+      </form>
+    </main>
+  );
+}
+
+function Console({ session, onSignedOut }: { session: Session; onSignedOut: () => void }) {
   const [view, setView] = useState<View>("overview");
   const [data, setData] = useState<Snapshot>(fallback);
   const [connected, setConnected] = useState(false);
   const [items, setItems] = useState<Agent[] | Event[] | Approval[] | Credential[]>([]);
 
   async function loadSnapshot() {
-    try { const res = await fetch("/api/control-plane/snapshot", { cache: "no-store" }); if (!res.ok) throw new Error(); setData(await res.json()); setConnected(true); }
+    try { const res = await fetch("/api/control-plane/snapshot", { cache: "no-store" }); if (res.status === 401) { onSignedOut(); return; } if (!res.ok) throw new Error(); setData(await res.json()); setConnected(true); }
     catch { setConnected(false); }
   }
 
@@ -54,6 +104,8 @@ export default function Home() {
     try { const res = await fetch(`/api/control-plane/${resource}`, { cache: "no-store" }); if (!res.ok) throw new Error(); const body = await res.json(); setItems(body.agents ?? body.events ?? body.approvals ?? body.credentials ?? []); }
     catch { setItems([]); }
   }
+
+  async function signOut() { await fetch("/api/session", { method: "DELETE" }).catch(() => null); onSignedOut(); }
 
   useEffect(() => { loadSnapshot(); const id = setInterval(loadSnapshot, 5000); return () => clearInterval(id); }, []);
 
@@ -79,6 +131,10 @@ export default function Home() {
             </button>
           ))}
         </nav>
+        <div className="who">
+          <div><b>{session.role}</b><span>{session.operator_id ?? "API without operator keys"}</span></div>
+          <button onClick={signOut} aria-label="Sign out" title="Sign out"><LogOut size={16} /></button>
+        </div>
         <div className="side-status">
           <span className={connected ? "dot live" : "dot"}></span>
           {connected ? "API connected" : "API offline"}
@@ -87,7 +143,7 @@ export default function Home() {
       </aside>
 
       <section className="content">
-        {!connected && <div className="offline"><b>No AgentGuard API is connected.</b><span>This console shows data from your own running API. Set <code>AGENTGUARD_BACKEND_URL</code> and <code>AGENTGUARD_API_KEY</code> to connect it. To see AgentGuard at work without any setup, <a href="/">open the demo</a>.</span></div>}
+        {!connected && <div className="offline"><b>The AgentGuard API is not answering.</b><span>What you see may be out of date.</span></div>}
         <AnimatePresence mode="wait">
           <motion.div 
             key={view} 
@@ -96,7 +152,7 @@ export default function Home() {
             exit={{ opacity: 0, y: -10 }} 
             transition={{ duration: 0.2 }}
           >
-            {view === "overview" ? <Overview data={data} refresh={loadSnapshot} /> : <DetailView view={view} items={items} refresh={() => loadView(view)} />}
+            {view === "overview" ? <Overview data={data} refresh={loadSnapshot} /> : <DetailView view={view} items={items} canDecide={session.role === "admin" || session.role === "reviewer"} refresh={() => loadView(view)} />}
           </motion.div>
         </AnimatePresence>
       </section>
@@ -149,7 +205,7 @@ function Overview({ data, refresh }: { data: Snapshot; refresh: () => void }) {
   );
 }
 
-function DetailView({ view, items, refresh }: { view: View; items: Agent[] | Event[] | Approval[] | Credential[]; refresh: () => void }) {
+function DetailView({ view, items, canDecide, refresh }: { view: View; items: Agent[] | Event[] | Approval[] | Credential[]; canDecide: boolean; refresh: () => void }) {
   const title = nav.find(item => item.id === view)?.label ?? "Control Plane";
   return (
     <>
@@ -165,7 +221,7 @@ function DetailView({ view, items, refresh }: { view: View; items: Agent[] | Eve
       </header>
       {view === "agents" && <AgentTable agents={items as Agent[]} />}
       {view === "events" && <EventTable events={items as Event[]} />}
-      {view === "approvals" && <ApprovalTable approvals={items as Approval[]} />}
+      {view === "approvals" && <ApprovalTable approvals={items as Approval[]} canDecide={canDecide} refresh={refresh} />}
       {view === "credentials" && <CredentialTable credentials={items as Credential[]} />}
       {view === "policies" && <PolicyView />}
       {view === "mcp" && <McpView />}
@@ -188,7 +244,37 @@ function Stat({ label, value, meta, icon, warn, danger }: { label: string; value
 
 function EventTable({ events }: { events: Event[] }) { return <section className="panel events"><PanelHead eyebrow="FORENSIC STREAM" title="Security decisions" badge={`${events.length} EVENTS`} />{events.length === 0 ? <div className="empty">No security events found.</div> : <div className="table">{events.map(e => <div className="event" key={e.event_id}><span className={`decision ${decisionClass(e.decision)}`}>{e.decision.replace("_", " ")}</span><div className="event-main"><b>{e.action}</b><span>{e.agent_id} → {e.target}</span></div><div className="event-risk">Risk <b>{Math.round(e.risk_score)}</b></div><div className="event-reason">{e.reason}<br />{formatDate(e.created_at)}</div></div>)}</div>}</section>; }
 function AgentTable({ agents }: { agents: Agent[] }) { return <section className="panel"><PanelHead eyebrow="IDENTITY" title="Registered agents" />{agents.length === 0 ? <div className="empty">No agents found.</div> : <div className="data-list">{agents.map(a => <div className="data-row" key={a.agent_id}><div><b>{a.name}</b><span>{a.agent_id} · {a.owner}</span></div><span className={`status ${a.status}`}>{a.status}</span><span>{a.permissions.join(", ") || "No permissions"}</span><small>{a.environment}</small></div>)}</div>}</section>; }
-function ApprovalTable({ approvals }: { approvals: Approval[] }) { return <section className="panel"><PanelHead eyebrow="HUMAN GATE" title="Approval queue" />{approvals.length === 0 ? <div className="empty">No approval requests found.</div> : <div className="data-list">{approvals.map(a => <div className="data-row" key={a.approval_id}><div><b>{a.approval_id}</b><span>Requested by {a.requested_by}</span></div><span className={`status ${a.status}`}>{a.status}</span><small>Expires {formatDate(a.expires_at)}</small></div>)}</div>}</section>; }
+function ApprovalTable({ approvals, canDecide, refresh }: { approvals: Approval[]; canDecide: boolean; refresh: () => void }) {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState("");
+
+  // The buttons follow the role for convenience; the API is what refuses a viewer.
+  async function decide(id: string, approved: boolean) {
+    setBusy(id); setError("");
+    try {
+      const res = await fetch(`/api/approvals/${encodeURIComponent(id)}/decision`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ approved }) });
+      if (!res.ok) setError((await res.json()).detail ?? "The decision was not saved");
+    } catch { setError("The decision was not saved. Try again."); }
+    setBusy(""); refresh();
+  }
+
+  return (
+    <section className="panel">
+      <PanelHead eyebrow="HUMAN GATE" title="Approval queue" />
+      {error && <p role="alert" className="signin-error">{error}</p>}
+      {approvals.length === 0 ? <div className="empty">No approval requests found.</div> : <div className="data-list">{approvals.map(a => (
+        <div className="data-row" key={a.approval_id}>
+          <div><b>{a.approval_id}</b><span>Requested by {a.requested_by}{a.decided_by && ` · decided by ${a.decided_by}`}</span></div>
+          <span className={`status ${a.status}`}>{a.status}</span>
+          <small>Expires {formatDate(a.expires_at)}</small>
+          {canDecide && a.status === "pending" && <div className="decide">
+            <button disabled={busy === a.approval_id} onClick={() => decide(a.approval_id, true)}>Approve</button>
+            <button disabled={busy === a.approval_id} onClick={() => decide(a.approval_id, false)}>Deny</button>
+          </div>}
+        </div>))}</div>}
+    </section>
+  );
+}
 function CredentialTable({ credentials }: { credentials: Credential[] }) { return <section className="panel"><PanelHead eyebrow="CREDENTIAL BROKER" title="Scoped credentials" />{credentials.length === 0 ? <div className="empty">No credentials found. Tokens are never returned after issuance.</div> : <div className="data-list">{credentials.map(c => <div className="data-row" key={c.credential_id}><div><b>{c.credential_id}</b><span>{c.agent_id} · {c.tool}</span></div><span>{c.scopes.join(", ")}</span><small>{c.revoked ? "Revoked" : `Expires ${formatDate(c.expires_at)}`}</small></div>)}</div>}</section>; }
 function PolicyView() { return <section className="panel"><PanelHead eyebrow="POLICY ENGINE" title="Deterministic enforcement rules" /><div className="policy-grid">{[["Identity", "Unknown, suspended, and revoked agents are blocked."], ["Least privilege", "The requested action must exist in the agent permission set."], ["Credentials", "Tool calls require a matching, short-lived scoped credential."], ["Risk", "Sensitive data, high-impact actions, external targets, and HTTP targets increase risk."], ["Human approval", "Sensitive requests at risk 60+ or any request at risk 70+ require approval."], ["Hard block", "High-impact actions at risk 80+ are blocked without an approval bypass."]].map(([name, text]) => <div key={name}><b>{name}</b><span>{text}</span></div>)}</div></section>; }
 function McpView() { return <section className="panel"><PanelHead eyebrow="MCP BOUNDARY" title="Authorize before execute" badge="ENFORCED" /><p className="hint">MCP calls enter the same gateway as direct tool requests. Identity, permission, scoped credentials, data inspection, risk, approval, and audit checks all run before a registered handler executes.</p><div className="callout"><b>Runtime status</b><span>HTTP MCP endpoint is available at <code>/api/v1/mcp/call</code>.</span></div></section>; }

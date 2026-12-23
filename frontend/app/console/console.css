@@ -720,3 +720,27 @@ header button:hover {
 .offline { border: 1px solid var(--color-warning); border-radius: 8px; padding: 16px; margin-bottom: 24px; display: grid; gap: 4px; }
 .offline span { color: var(--text-secondary); }
 .offline a { color: var(--text-primary); }
+
+/* Sign-in and the signed-in operator */
+.signin { align-items: center; justify-content: center; padding: 24px; }
+.signin form { width: 100%; max-width: 400px; display: flex; flex-direction: column; gap: 12px; padding: 32px; }
+.signin .hint { color: var(--text-secondary); }
+.signin h1 { font-size: 22px; letter-spacing: -0.02em; }
+.signin label { font-size: 14px; font-weight: 600; margin-top: 8px; }
+.signin input { font: inherit; padding: 12px; border-radius: 6px; border: 1px solid var(--border-strong); background: var(--bg-surface); color: var(--text-primary); }
+.signin button { font: inherit; font-weight: 600; padding: 12px; border: 0; border-radius: 6px; background: var(--accent-color); color: #04122b; cursor: pointer; }
+.signin button:disabled { opacity: 0.6; cursor: default; }
+.signin a { color: var(--text-secondary); font-size: 14px; }
+.signin-error { color: var(--color-danger); font-size: 14px; }
+.signin-error:empty { display: none; }
+.console :is(button, input, a):focus-visible { outline: 2px solid var(--accent-color); outline-offset: 2px; }
+
+.who { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; }
+.who b { display: block; font-size: 14px; text-transform: capitalize; }
+.who span { display: block; font-size: 12px; color: var(--text-secondary); font-family: var(--font-mono); }
+.who button { background: transparent; border: 1px solid var(--border-strong); border-radius: 6px; padding: 8px; color: var(--text-secondary); cursor: pointer; display: flex; }
+.who button:hover { color: var(--text-primary); }
+
+.decide { display: flex; gap: 8px; }
+.decide button { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border-strong); background: var(--bg-surface); color: var(--text-primary); cursor: pointer; }
+.decide button:hover:not(:disabled) { border-color: var(--accent-color); }
