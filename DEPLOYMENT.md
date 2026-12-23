@@ -29,7 +29,7 @@ supabase/migrations/0005_vault_secrets.sql   # only for AGENTGUARD_SECRETS_PROVI
 supabase/migrations/0006_policy_versions.sql # needed for /policies as soon as Supabase is configured
 ```
 
-Use the Supabase SQL editor or the Supabase CLI from your deployment environment. Do not run schema migrations from application startup; schema changes should be an explicit deployment step.
+Use the Supabase SQL editor or the Supabase CLI from your deployment environment. Do not run schema migrations from application startup; schema changes should be an explicit deployment step. Apply them before the release that needs them: without 0004 the API does not start, and a host such as Render then keeps serving the previous release.
 
 The API uses the server-side Supabase service key. Never expose that key to the browser.
 
