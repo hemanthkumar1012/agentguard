@@ -15,6 +15,7 @@ from app.api.flow import router as flow_router
 from app.api.gateway import router as gateway_router
 from app.api.health import router as health_router
 from app.api.mcp import router as mcp_router
+from app.api.operators import router as operators_router
 from app.api.policies import router as policies_router
 from app.api.security import router as security_router
 from app.api.simulator import router as simulator_router
@@ -142,3 +143,4 @@ app.include_router(delegations_router, prefix="/api/v1")
 app.include_router(flow_router, prefix="/api/v1")
 app.include_router(vault_router, prefix="/api/v1")
 app.include_router(policies_router, prefix="/api/v1")
+app.include_router(operators_router, prefix="/api/v1")

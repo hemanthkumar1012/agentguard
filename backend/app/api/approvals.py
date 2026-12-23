@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from app.services import approval_store
@@ -49,9 +49,14 @@ def get_approval(approval_id: str):
 
 
 @router.post("/{approval_id}/decision")
-def decide_approval(approval_id: str, request: DecideApprovalRequest):
+def decide_approval(approval_id: str, request: DecideApprovalRequest, http: Request):
+    # The typed name is only a label. Who decided is the operator whose key was used.
+    operator = getattr(http.state, "operator_id", None)
+    decided_by = request.decided_by
+    if operator is not None and decided_by != operator:
+        decided_by = f"{operator} ({decided_by})"
     try:
-        return serialize(approval_store.decide(approval_id, request.approved, request.decided_by, request.note))
+        return serialize(approval_store.decide(approval_id, request.approved, decided_by, request.note))
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:

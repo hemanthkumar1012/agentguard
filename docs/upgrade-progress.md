@@ -3,7 +3,7 @@
 | Phase | State |
 |---|---|
 | 1. Shared state and safe dependency failure | done, merged in #44 |
-| 2. Credentials, identity and policy governance | started: approvals are single use and end when the policy changes, and suspensions, revocations and vault rules count, on every worker; policy changes can require review |
+| 2. Credentials, identity and policy governance | done, with the pending database checks below: approvals are single use and end when the policy changes, and suspensions, revocations and vault rules count, on every worker; policy changes can require review |
 | 3. Evaluation and observability | not started |
 | 4. Integration and operator experience | not started |
 
@@ -154,4 +154,22 @@ Propose, review by someone else, activate, roll back. Reasons and limits:
 - **Rollout:** apply 0006, then set `required` when two people have their own keys.
 - **Rollback:** set `off`. The live policy and the history stay.
 
-Next: the same role checks in the console as in the API.
+## Phase 2, step 6: roles in the console
+
+The console had no sign-in and used a shared admin key. Operators now sign in with their own key; the API applies the role
+and records the operator id. Reviewers and admins can approve or deny in the console, viewers cannot.
+
+- **Evidence:** `frontend/tests/console.test.mjs` (9 tests of the built console, now in CI); also checked by hand in a
+  browser against the real API as viewer and reviewer, on desktop and phone widths.
+- **Incompatible on purpose:** a console that was open to everyone now asks for a key.
+- **Limit:** the console holds operator keys in encrypted cookies. Single sign-on would avoid that and is not supported.
+- **Rollout and rollback:** `DEPLOYMENT.md`, "Signing in to the console". Do not roll back to an open console.
+
+## Phase 2: what is still open
+
+- Migrations 0005 and 0006, and all Supabase code of this phase, have not met a real PostgreSQL or Supabase.
+- No managed KMS and no single sign-on.
+- There is no tenant field: one deployment serves one tenant (`docs/flow-state.md`).
+- Policy versions have an API but no console view (phase 4).
+
+Next: phase 3, evaluation and observability.
